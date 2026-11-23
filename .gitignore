@@ -1,0 +1,41 @@
+# Build output
+target/
+out/
+build/
+*.class
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# Secrets and local configuration (threat model T16): never committed.
+.env
+.env.*
+!.env.example
+*.p12
+*.jks
+*.pem
+*.key
+secrets/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Documents are delivered outside the repository.
+*.pdf
+
+# Local working notes of the team are never part of the repository.
+CLAUDE.md
+PLAN.md
+backlog/
+notes/
+
+# OS files
+Thumbs.db
+.DS_Store
