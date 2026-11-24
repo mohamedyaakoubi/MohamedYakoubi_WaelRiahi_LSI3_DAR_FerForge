@@ -1,0 +1,27 @@
+# Each area has an owner, who is asked to review changes to it.
+
+# Mohamed Yakoubi: shared types, score server, record and audit, ledger anchoring,
+# judge and organizer apps, AI helpers, deployment
+/common/          @mohamedyaakoubi
+/server/          @mohamedyaakoubi
+/audit/           @mohamedyaakoubi
+/anchor/          @mohamedyaakoubi
+/judge-app/       @mohamedyaakoubi
+/organizer-app/   @mohamedyaakoubi
+/deploy/          @mohamedyaakoubi
+
+# Wael Riahi: messaging, presence, web gateway and page, projector, judge bots,
+# CORBA bridge, fairness analysis
+/messaging/       @Waelriahii
+/presence/        @Waelriahii
+/gateway/         @Waelriahii
+/web/             @Waelriahii
+/projector-app/   @Waelriahii
+/bots/            @Waelriahii
+/corba-bridge/    @Waelriahii
+/fairness/        @Waelriahii
+
+# Shared
+/docs/            @mohamedyaakoubi @Waelriahii
+/.github/         @mohamedyaakoubi @Waelriahii
+/pom.xml          @mohamedyaakoubi @Waelriahii
