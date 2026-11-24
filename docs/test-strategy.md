@@ -1,0 +1,37 @@
+# Fer forgé: test strategy
+
+The aim is to find faults before they are built in, instead of chasing them afterwards.
+
+## 1. Before code: write down what can go wrong
+
+For every slice, before writing code:
+
+1. List the slice's requirements by id ([design §2](design.md#2-requirements)).
+2. Add its threat rows to the [threat model](threat-model.md) (STRIDE).
+3. Add failure rows: what can go wrong at each remote call or message (network cut in the middle of a call, broker down, registry down, a message delivered twice or late, two clients acting at the same moment, a slow answer, invalid input), the effect, and the defence.
+4. Turn every row into a test, and write the test first. It must fail on the code before the change.
+
+## 2. Test layers
+
+| Layer | Tool | What it proves |
+|---|---|---|
+| Unit | JUnit 6 | Rules: score ranges, deadlines, signatures, fingerprints, fairness formulas |
+| Randomized rules | JUnit with fixed seeds | Invariants over many generated cases (for example: a score is counted at most once whatever the order and repetition of deliveries); the seed is printed so a failure can be replayed |
+| Concurrency | JUnit, many threads, repeated runs | Shared state under parallel submissions: no lost or double score, no submission accepted after the close |
+| Integration with real middleware | Embedded ActiveMQ broker, RMI registry on a free port, Testcontainers 2.x | The real protocols, not fakes |
+| Network faults | Testcontainers Toxiproxy | Latency, cut connections, slow peers |
+| Mutation testing | PIT | The tests catch planted small bugs; at least 70% on each slice's core classes |
+| Security | JUnit | Deserialization filter refuses unknown classes, tampered records are detected, replays refused, date changes do not move a deadline |
+| End to end on real machines | Cloud machine, laptops on the private network, a clean Windows sandbox, judge bots | The walking skeleton and every network slice on more than one machine |
+| Load and delay | Judge bots and WebSocket clients | 30 judges and 100 viewers; median and 95th percentile delay from "send" to "shown" |
+
+## 3. Rules
+
+- A check that has never been seen to fail is not trusted: each new guard is made to fail once on purpose.
+- Tests run on exactly what is committed (the staged state), never only on the working folder.
+- Measurements are saved as files with their date, the machine and the command that produced them.
+- A green run on one machine says nothing about another: network slices are run on at least two.
+
+## 4. Definition of done
+
+Each slice is done only when: every requirement id of the slice has a test that failed before and passes after; threat and failure rows are written and tested; all tests pass; the mutation score on the slice's core classes is at least 70%; network slices ran on at least two real machines; the documents are updated; the other team member reviewed the change.
