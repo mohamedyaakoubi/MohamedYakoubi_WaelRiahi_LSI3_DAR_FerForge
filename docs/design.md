@@ -1,0 +1,160 @@
+# Fer forgé: design
+
+Fer forgé is a distributed jury system. Judges score teams from their own laptops, every screen shows the ranking a moment later, and nobody, the organizers included, can change or drop a score afterwards without the audit showing where.
+
+This document is the single description of the system: what it must do, how it is built and why. Decisions with a history are in [`docs/adr/`](adr/); security analysis is in [`threat-model.md`](threat-model.md); the test method is in [`test-strategy.md`](test-strategy.md). Section numbers are stable: new sections are appended, never renumbered.
+
+## 1. The one behaviour
+
+**A judge's signed score reaches every projector and viewer screen within a second, and nobody can later change or drop it without the audit showing where.** Every other feature is secondary to this one.
+
+## 2. Requirements
+
+Every requirement has a stable id. Tests, commits, pull requests and decision records name the ids they cover.
+
+### 2.1 Functions
+
+| Id | Requirement |
+|---|---|
+| F1 | An organizer creates an event (teams, judges, grading grid), then opens and closes rounds. The server's clock decides when a round is open. |
+| F2 | Judge enrollment: the organizer gives each judge a one-time code; the judge app creates a key pair; the server binds the public key to the judge. |
+| F3 | The scoring form is built from a grid file: for each criterion, a score within its maximum and step. |
+| F4 | A score is signed by the judge (Ed25519) and carries a unique id, the round, the team, the judge and a round nonce. The server answers with a signed receipt (score id and position in the record). |
+| F5 | Offline outbox: scores that cannot be sent wait on the laptop and leave when the network returns. A score sent twice counts once. A score that reaches the server after the round closed is refused, and the app warns before the deadline that a score is not yet sent. |
+| F6 | The live ranking is pushed to the desktop apps and the projector (JMS topic) and to browsers (WebSocket). Events carry sequence numbers; a client that missed events asks for everything after the last number it saw. |
+| F7 | Presence: each laptop sends a signed heartbeat every 2 seconds over UDP; the organizer sees who is online and which scores are missing. |
+| F8 | Conflict of interest: a judge never scores their own team. In peer review, a student never reviews their own team. |
+| F9 | Assignment planner: each team gets k reviewers, and the judges' sets of teams overlap, so their scales can be compared. Checked before a round opens. |
+| F10 | Every accepted score and every round event is appended to a hash-chained record. An audit tool that anyone can run checks the whole record. |
+| F11 | The fingerprint of the latest record is published on the Hedera testnet (Consensus Service) every few seconds and at every round opening and closing, on a topic that has no admin key. The audit checks these anchors and their consensus timestamps. |
+| F12 | Fairness analysis (Python, called through CORBA): a model of team quality plus judge leniency fitted on all scores, rank ranges by bootstrap, agreement per criterion (Krippendorff's alpha), and the influence of each judge on the winner. It only raises flags; the organizer decides which ranking counts, and that choice is recorded and anchored. |
+| F13 | Analytics view: score spread per criterion, judge leniency with error bars, agreement, missing scores, time per evaluation, rank stability. |
+| F14 | AI helpers (Gemini 3.8 Flash): (a) before sending, the judge app points out a comment that disagrees with its score, and the judge decides; (b) a feedback digest per team in which every sentence links to the comment it came from, shown to teams only after the organizer approves it; (c) a plain-words summary of the analytics whose numbers are copied from the computed results. AI never changes a score, a ranking or a fairness flag. |
+| F15 | AI cost control in the server: every model call goes through a metered client that checks the worst-case cost against caps (in total, per day, per judge, per organizer) before the call, logs only numbers (never text), refuses unknown paid calls, and counts one button press once. |
+| F16 | A public web page shows the live ranking and the audit status in any browser, with nothing to install. |
+| F17 | Organizer console (desktop): events, rounds, enrollment codes, presence, missing scores, extending a round with a reason (recorded and anchored), audit, fairness, approval of AI digests. |
+| F18 | Judge app (desktop): enrollment, scoring form, outbox, a countdown driven by the server, receipts. |
+| F19 | Projector screen: live ranking, scores received per team, time left in the round. |
+| F20 | Judge bots: headless clients that send real signed scores, for load tests and demonstrations. |
+| F21 | Peer-review mode (section 10). |
+
+### 2.2 Qualities
+
+| Id | Requirement |
+|---|---|
+| N1 | Real time: updates are pushed, never polled; the path from "send" to "shown" does no slow work; the end-to-end delay is measured (median and 95th percentile) and the measured numbers are published. |
+| N2 | Load: 30 judges and 100 viewers at once, measured. |
+| N3 | Independence: the servers run on a cloud machine in containers; no developer laptop needs to stay on. |
+| N4 | Cost: the cloud machine runs on student credit only, with budget alerts and an automatic stop. |
+| N5 | Every other service runs on a free plan (database copy, web page hosting, private network, ledger testnet). |
+| N6 | Security: threat model (STRIDE) and OWASP ASVS 5.0.0 Level 2 checked slice by slice; deserialization allow-lists; internal ports never public; TLS everywhere; key handling; rate limits; defences against clock manipulation. |
+| N7 | Reliability: reconnection with catch-up, the offline outbox, recovery after a server or broker restart, and a backup that has been restored at least once. |
+| N8 | Tested on several real machines (section 8.4). |
+| N9 | Code quality: one logical change per commit, tests on every commit, a mutation-testing threshold, CI on every pull request. |
+| N10 | Course coverage: TCP and UDP sockets, RMI with its registry, JNDI lookup, CORBA (IDL, ORB, stubs and skeletons, Java to Python), JMS (broker, publish and subscribe), a graphical interface, threads and synchronisation, Docker, TLS and an outside API. |
+## 3. Architecture
+
+### 3.1 Components
+
+| Component | Runs on | Technology | Job |
+|---|---|---|---|
+| Score server | cloud machine (container) | Java 25, RMI + JNDI, embedded ActiveMQ broker | Accepts signed scores, enforces deadlines, appends to the record, publishes events |
+| Anchor worker | cloud machine (container) | Java 25, Hedera SDK | Publishes the record's fingerprint to the Hedera testnet |
+| CORBA bridge | cloud machine (container) | Java 8 (built-in ORB, `idlj` stubs), TCP socket | Translates the server's requests into CORBA calls to the Python service |
+| Fairness and AI service | cloud machine (container) | Python, omniORBpy servant, statistics libraries, Gemini client | Fairness analysis, analytics, metered AI helpers |
+| Web gateway | cloud machine (container) | Java 25, HTTP and WebSocket | Feeds browsers from the JMS topics; serves the audit record |
+| Judge app, organizer console, projector | laptops | Java 25, JavaFX | The people's screens |
+| Judge bots | any machine with Docker | Java 25 | Load and demonstration clients |
+| Audit tool | anywhere | Java 25 command line | Verifies the record, the signatures and the anchors |
+| Public page | Vercel | static HTML and JavaScript | The ranking and audit status for anyone |
+
+### 3.2 Network
+
+```
+ laptops (judge, organizer, projector)              browsers
+        |  private network (Tailscale)                 | HTTPS / WSS
+        |  RMI over TLS, JMS over TLS, UDP             |
+        v                                              v
+ +--------------------------- cloud machine ------------------------------+
+ | score server --JMS--> web gateway           anchor worker --> Hedera    |
+ |      |  ^                                                      testnet  |
+ |      | TCP (internal)                                                    |
+ |      v                                                                   |
+ | CORBA bridge --CORBA (IIOP)--> Python fairness and AI service --> Gemini |
+ +------------------------------------------------------------------------+
+        | copy of the record (TLS)
+        v
+      Neon PostgreSQL (off-site copy)
+```
+
+RMI, JMS, CORBA and UDP ports are reachable only inside the cloud machine's container network and over the private network. Only the web gateway faces the internet, over HTTPS.
+
+### 3.3 Why each course technology is where it is
+
+| Technology | Role here | Why it fits this role |
+|---|---|---|
+| RMI + Registry | Commands from apps to the server (enroll, submit, open and close rounds) | Typed request and answer between Java programs, with remote exceptions |
+| JNDI | Apps and services look up the server and the broker by name | One place to change addresses between laptop tests and the cloud |
+| JMS (ActiveMQ) | Fan-out of live events to every screen; durable subscriptions for catch-up | Publish and subscribe decouples the server from the number of screens |
+| UDP | Presence heartbeats | Small, frequent, loss-tolerant messages: a lost heartbeat is replaced 2 seconds later |
+| TCP socket | Link between the score server and the CORBA bridge | A simple line protocol between the Java 25 and Java 8 processes |
+| CORBA | Calls from Java to the Python analysis service | The course technology made for programs in different languages, with an IDL contract |
+
+## 4. Record and integrity
+
+- Each accepted score or round event becomes one record: sequence number, type, payload, the fingerprint (SHA-256) of the previous record, the server's receive time, the judge's signature for scores, and the record's own fingerprint. Fingerprints are computed over a canonical JSON form (keys sorted, no spaces, UTF-8).
+- The record is an append-only journal written and flushed to disk before a receipt is returned. A copy is sent to Neon after the receipt, never before it.
+- Judges sign with Ed25519 keys created on their own laptops; the server only stores public keys, so it cannot sign in a judge's name.
+- Every few seconds and at each round opening and closing, the anchor worker publishes the latest fingerprint to a Hedera Consensus Service topic created without an admin key (nobody can change or delete it). Only fingerprints are published, never scores or names.
+- The audit tool recomputes every fingerprint, checks every signature against the enrolled public keys, and checks that the published anchors match the record at their positions.
+
+## 5. Time
+
+- The server's clock decides. A round's deadline is measured as elapsed time on a monotonic clock since the round opened, so changing the system date during a round moves nothing.
+- Laptops show a countdown received from the server and count down with their own monotonic clock; their wall clock is never used for a decision.
+- Round openings and closings are anchored on Hedera, whose consensus timestamps give an outside record of when they happened.
+
+## 6. Interfaces (first version, completed slice by slice)
+
+- RMI: `ScoreService` (enroll, current round, submit a signed score) and `OrganizerService` (events, rounds, enrollment codes), exported on fixed ports with TLS socket factories and registered under JNDI names.
+- JMS topics: ranking, rounds, presence, audit head; JSON text messages only.
+- UDP heartbeat: judge id, sequence number, monotonic milliseconds, HMAC.
+- TCP bridge protocol: one JSON request and one JSON answer per line.
+- CORBA IDL: module `FerForge` with the analysis interface.
+- HTTP: ranking, audit record pages, a WebSocket for live events.
+
+## 7. Cost
+
+A small cloud machine paid from student credit, with budget alerts and an automatic stop that removes billing from the project if real money is ever charged; Neon, Vercel, Tailscale and the Hedera testnet on free plans; AI calls capped by the server itself (F15).
+
+## 8. Build order and verification
+
+### 8.1 Walking skeleton first
+
+The first build slice is a thin end-to-end path on real machines: one judge scores one team, signed, through RMI, recorded, pushed by JMS, shown on the projector. Nothing wider is built before it runs.
+
+### 8.2 Slices
+
+S0 foundations, S1 walking skeleton, S2 rounds, enrollment and grid, S3 outbox and catch-up, S4 presence and organizer console, S5 record, audit and backup, S6 ledger anchoring, S7 CORBA bridge and fairness, S8 AI helpers, S9 web gateway and public page, S10 security pass, S11 deployment, load and latency, S12 multi-machine tests, S14 documentation and video.
+
+### 8.3 Definition of done (every slice)
+
+Each requirement of the slice has a test that failed before and passes after; threat and failure rows are written and tested; tests pass; the mutation score of the slice's core classes is at least 70%; network slices run on at least two real machines; documents are updated; the other team member reviewed the change.
+
+### 8.4 Machines
+
+The cloud machine, two team laptops on the private network, a disposable clean Windows machine for the install test, containers running judge bots, and a phone browser.
+
+## 9. Security
+
+See [`threat-model.md`](threat-model.md). In short: signed scores, a hash chain and public anchors against tampering; enrollment codes and keys against impersonation; the server clock and monotonic deadlines against time tricks; allow-list deserialization filters on every RMI stream; internal ports never public; TLS on every connection.
+
+## 10. Peer-review mode (F21)
+
+For the course's peer evaluation, reviewers grade other teams with the course's grading grid:
+
+- only criteria a reviewer can see: subject /3, distributed technologies /10 (5 per technology), interface /3, code quality /2, project management /5 (commit history 2, README 2, teamwork 1), video quality /2 and architecture explanation /2; the interview, the peer-evaluation grade itself and the deadline point are not part of the form (the deadline point is filled in by the system); the excellence bonus /2 appears as optional boxes, each with a one-line justification;
+- a comment per criterion is optional, but required for a score of 0, a full mark, or a score below half of the criterion's maximum;
+- a final comment is required, in two parts, "What works" and "What to improve", each at least one full sentence; the AI may point out a vague or rude comment, never block or rewrite it;
+- reviewers are anonymous to the team they review and visible to the teacher;
+- labels are in English, with the grid's original French wording shown under each criterion.
