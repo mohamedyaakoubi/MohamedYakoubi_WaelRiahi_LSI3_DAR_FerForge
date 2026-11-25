@@ -12,9 +12,13 @@
 
     <artifactId>ferforge-common</artifactId>
     <name>Fer forgé: common</name>
-    <description>Shared types and the security baseline used by every Java process.</description>
+    <description>Shared types, the remote interface and the security baseline used by every Java process.</description>
 
     <dependencies>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
