@@ -1,15 +1,17 @@
 package tn.fss.ferforge.common.security;
 
 import java.io.ObjectInputFilter;
+import java.util.function.Consumer;
 
 /**
  * The allow-list for every Java deserialization in the project (threat model T1).
  *
  * <p>Java deserialization of untrusted data can run code through "gadget chains". RMI reads
- * serialized objects from the network, so every process sets this filter on the command line with
- * {@code -Djdk.serialFilter=<PATTERN>}: Oracle's documentation states that setting the property with
- * {@code System.setProperty} does not set the filter. The filter is also applied directly to streams
- * that the code opens itself.
+ * serialized objects from the network, so every process installs this filter JVM-wide before any
+ * network code ({@link #installJvmFilter}). Oracle's documentation states that setting the
+ * {@code jdk.serialFilter} property with {@code System.setProperty} does not set the filter, so the
+ * program calls {@code ObjectInputFilter.Config.setSerialFilter} itself; test JVMs get the same
+ * pattern on the command line. The filter is also applied directly to streams that the code opens.
  *
  * <p>Limits come first; then the classes that may be read; the final {@code !*} refuses everything
  * else, because a class that matches no pattern is otherwise allowed.
@@ -38,14 +40,57 @@ public final class SerialFilters {
             "java.util.ImmutableCollections$*",
             "java.util.CollSer",
             "java.util.ArrayList",
-            // what RMI itself sends (stubs, object ids, leases)
+            // what RMI itself sends (stubs, object ids, leases) and our remote interface in stubs
             "java.rmi.server.*",
             "java.rmi.dgc.*",
             "java.rmi.Remote",
             "java.lang.reflect.Proxy",
+            "tn.fss.ferforge.common.rmi.*",
+            // exceptions RMI returns when a call fails on the network or on the server
+            "java.lang.Throwable",
+            "java.lang.Exception",
+            "java.lang.RuntimeException",
+            "java.lang.Error",
+            "java.io.IOException",
+            "java.rmi.*Exception",
+            "java.rmi.ServerError",
+            "java.lang.StackTraceElement",
+            "java.util.Collections$EmptyList",
+            "java.util.Collections$UnmodifiableRandomAccessList",
+            "java.util.Collections$UnmodifiableList",
+            "java.util.Collections$UnmodifiableCollection",
             "!*");
 
     private SerialFilters() {}
+
+    /**
+     * Every process calls this first, before any network code. If the JVM was started with
+     * {@code -Djdk.serialFilter}, that value must be exactly {@link #PATTERN}; otherwise the filter
+     * is installed here with {@code ObjectInputFilter.Config.setSerialFilter}, which the JDK allows
+     * once, before any other filter is set. Either way the process never runs unprotected.
+     */
+    public static synchronized void installJvmFilter() {
+        install(System.getProperty("jdk.serialFilter"), ObjectInputFilter.Config.getSerialFilter(),
+                ObjectInputFilter.Config::setSerialFilter);
+    }
+
+    /**
+     * The decision behind {@link #installJvmFilter}, apart from the JVM's global state, so tests can
+     * check every case without setting the one filter a JVM may have.
+     */
+    static void install(String configured, ObjectInputFilter current, Consumer<ObjectInputFilter> setFilter) {
+        if (configured != null) {
+            check(configured);
+        } else if (current == null) {
+            setFilter.accept(filter());
+        }
+    }
+
+    static void check(String configured) {
+        if (!PATTERN.equals(configured)) {
+            throw new IllegalStateException("start the JVM with -Djdk.serialFilter=" + PATTERN);
+        }
+    }
 
     /** The same allow-list as an {@link ObjectInputFilter}, for streams the code opens itself. */
     public static ObjectInputFilter filter() {

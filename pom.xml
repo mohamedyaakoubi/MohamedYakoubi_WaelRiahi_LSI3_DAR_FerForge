@@ -21,12 +21,18 @@
 
         <!-- Versions pinned on purpose (threat model T17). -->
         <junit.version>6.1.3</junit.version>
+        <jackson.version>2.23.0</jackson.version>
         <activemq.version>6.4.0</activemq.version>
+        <slf4j.version>2.0.20</slf4j.version>
         <javafx.version>25.0.5.1</javafx.version>
 
         <compiler-plugin.version>3.16.0</compiler-plugin.version>
         <surefire-plugin.version>3.6.1</surefire-plugin.version>
         <enforcer-plugin.version>3.7.0</enforcer-plugin.version>
+        <shade-plugin.version>3.6.2</shade-plugin.version>
+
+        <!-- Must equal tn.fss.ferforge.common.security.SerialFilters.PATTERN (checked by WalkingSkeletonTest). -->
+        <ferforge.serialFilter>maxdepth=20;maxrefs=10000;maxbytes=1048576;maxarray=1048576;tn.fss.ferforge.common.dto.*;java.lang.String;java.lang.Number;java.lang.Long;java.lang.Integer;java.lang.Boolean;java.lang.Enum;java.lang.Record;java.time.Ser;java.util.ImmutableCollections$*;java.util.CollSer;java.util.ArrayList;java.rmi.server.*;java.rmi.dgc.*;java.rmi.Remote;java.lang.reflect.Proxy;tn.fss.ferforge.common.rmi.*;java.lang.Throwable;java.lang.Exception;java.lang.RuntimeException;java.lang.Error;java.io.IOException;java.rmi.*Exception;java.rmi.ServerError;java.lang.StackTraceElement;java.util.Collections$EmptyList;java.util.Collections$UnmodifiableRandomAccessList;java.util.Collections$UnmodifiableList;java.util.Collections$UnmodifiableCollection;!*</ferforge.serialFilter>
     </properties>
 
     <dependencyManagement>
@@ -37,6 +43,31 @@
                 <version>${junit.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>com.fasterxml.jackson.core</groupId>
+                <artifactId>jackson-databind</artifactId>
+                <version>${jackson.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.activemq</groupId>
+                <artifactId>activemq-client</artifactId>
+                <version>${activemq.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.activemq</groupId>
+                <artifactId>activemq-broker</artifactId>
+                <version>${activemq.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.slf4j</groupId>
+                <artifactId>slf4j-simple</artifactId>
+                <version>${slf4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.openjfx</groupId>
+                <artifactId>javafx-controls</artifactId>
+                <version>${javafx.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -53,6 +84,15 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <version>${surefire-plugin.version}</version>
+                    <configuration>
+                        <!-- Tests run under the same deserialization filter as the real processes (threat model T1). -->
+                        <argLine>-Djdk.serialFilter=${ferforge.serialFilter}</argLine>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-shade-plugin</artifactId>
+                    <version>${shade-plugin.version}</version>
                 </plugin>
             </plugins>
         </pluginManagement>
