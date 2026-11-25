@@ -13,6 +13,8 @@
 
     <modules>
         <module>common</module>
+        <module>messaging</module>
+        <module>projector-app</module>
     </modules>
 
     <properties>

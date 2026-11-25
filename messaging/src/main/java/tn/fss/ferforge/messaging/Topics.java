@@ -1,0 +1,10 @@
+package tn.fss.ferforge.messaging;
+
+/** JMS topic names (design section 6). Only JSON text messages are published on them. */
+public final class Topics {
+
+    /** Live ranking after each accepted score. */
+    public static final String RANKING = "ferforge.ranking";
+
+    private Topics() {}
+}
