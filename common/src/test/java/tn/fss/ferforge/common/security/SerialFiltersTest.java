@@ -9,6 +9,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InvalidClassException;
+import java.io.ObjectInputFilter;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.util.ArrayList;
@@ -71,6 +72,47 @@ class SerialFiltersTest {
         }
         var data = serialize(deep);
         assertThrows(InvalidClassException.class, () -> readFiltered(data));
+    }
+
+    @Test
+    void onlyTheExactPatternPassesTheCheck() {
+        assertThrows(IllegalStateException.class, () -> SerialFilters.check(null));
+        assertThrows(IllegalStateException.class, () -> SerialFilters.check("java.lang.String;!*"));
+        SerialFilters.check(SerialFilters.PATTERN); // exactly the pattern: accepted
+    }
+
+    @Test
+    void aJvmStartedWithThePatternIsLeftAsItIs() {
+        List<ObjectInputFilter> installed = new ArrayList<>();
+        SerialFilters.install(SerialFilters.PATTERN, null, installed::add);
+        assertTrue(installed.isEmpty());
+    }
+
+    @Test
+    void aJvmStartedWithAnotherFilterRefusesToStart() {
+        List<ObjectInputFilter> installed = new ArrayList<>();
+        assertThrows(IllegalStateException.class, () -> SerialFilters.install("java.lang.String;!*", null, installed::add));
+        assertTrue(installed.isEmpty());
+    }
+
+    @Test
+    void aJvmStartedWithoutAFilterGetsTheAllowList() throws Exception {
+        List<ObjectInputFilter> installed = new ArrayList<>();
+        SerialFilters.install(null, null, installed::add);
+        assertEquals(1, installed.size());
+        var map = new HashMap<String, String>();
+        map.put("k", "v");
+        try (var in = new ObjectInputStream(new ByteArrayInputStream(serialize(map)))) {
+            in.setObjectInputFilter(installed.get(0));
+            assertThrows(InvalidClassException.class, in::readObject);
+        }
+    }
+
+    @Test
+    void aFilterAlreadyInstalledIsNotReplaced() {
+        List<ObjectInputFilter> installed = new ArrayList<>();
+        SerialFilters.install(null, SerialFilters.filter(), installed::add);
+        assertTrue(installed.isEmpty());
     }
 
     @Test
