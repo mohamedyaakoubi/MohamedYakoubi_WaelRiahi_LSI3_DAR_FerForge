@@ -31,6 +31,14 @@ class JudgeRegistryTest {
     }
 
     @Test
+    void missingValuesAreRefusedCleanlyAndTheCodeStaysUsable() {
+        // RMI delivers nulls as they are: they must give a refusal, not an exception on the server
+        assertEquals("unknown or used code", registry.enroll(null, "x", "Judge One").reason());
+        assertEquals("invalid public key", registry.enroll("CODE-1", null, "Judge One").reason());
+        assertTrue(registry.enroll("CODE-1", Ed25519Keys.encodePublic(Ed25519Keys.generate().getPublic()), "Judge One").accepted());
+    }
+
+    @Test
     void anInvalidKeyIsRefusedAndTheCodeStaysUsable() {
         var bad = registry.enroll("CODE-1", "not-a-key", "Judge One");
         assertFalse(bad.accepted());

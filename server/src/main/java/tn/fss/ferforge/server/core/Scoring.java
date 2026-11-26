@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import tn.fss.ferforge.common.crypto.Ed25519Keys;
 import tn.fss.ferforge.common.dto.Receipt;
 import tn.fss.ferforge.common.dto.SignedScore;
@@ -25,6 +26,15 @@ public final class Scoring {
 
     /** Highest mark, in tenths: 10 points. The grading grid replaces this in slice S2. */
     public static final int MAX_TENTHS = 100;
+
+    /** Longest id, name or nonce accepted in a score; anything longer is refused before any lookup. */
+    public static final int MAX_FIELD_LENGTH = 64;
+
+    /** Score ids are short and plain (the judge app sends a UUID), so they cannot bloat the record. */
+    private static final Pattern SCORE_ID = Pattern.compile("[A-Za-z0-9_-]{1," + MAX_FIELD_LENGTH + "}");
+
+    /** An Ed25519 signature is always 64 bytes. */
+    private static final int SIGNATURE_BYTES = 64;
 
     private final Round round;
     private final JudgeRegistry judges;
@@ -52,6 +62,10 @@ public final class Scoring {
     }
 
     public synchronized Receipt submit(SignedScore score) {
+        if (malformed(score)) {
+            // the id is not echoed back: it may be the oversized or odd text that was refused
+            return Receipt.rejected("", "malformed score");
+        }
         Receipt previous = receiptsById.get(score.scoreId());
         if (previous != null) {
             return sameContent(scoresById.get(score.scoreId()), score)
@@ -74,6 +88,20 @@ public final class Scoring {
         scoresById.put(score.scoreId(), score);
         publish(new RankingEvent(seq, round.id(), rankingRows()));
         return receipt;
+    }
+
+    /**
+     * A score arrives from the network: a field may be missing (RMI delivers nulls), oversized or of
+     * the wrong shape. Such a score is refused before it reaches any lookup or the record (T13).
+     */
+    private static boolean malformed(SignedScore s) {
+        return s == null || s.scoreId() == null || !SCORE_ID.matcher(s.scoreId()).matches()
+                || tooLong(s.roundId()) || tooLong(s.teamId()) || tooLong(s.judgeId()) || tooLong(s.nonce())
+                || s.signature() == null || s.signature().length != SIGNATURE_BYTES;
+    }
+
+    private static boolean tooLong(String text) {
+        return text == null || text.length() > MAX_FIELD_LENGTH;
     }
 
     private Optional<String> check(SignedScore score) {

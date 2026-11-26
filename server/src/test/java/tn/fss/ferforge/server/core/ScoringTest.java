@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -173,6 +175,44 @@ class ScoringTest {
         scoring.submit(score("s-1", "team-A", 10));
         scoring.submit(score("s-2", "team-B", 20));
         assertEquals(List.of(1L, 2L), published.stream().map(RankingEvent::seq).toList());
+    }
+
+    @Test
+    void aMalformedScoreIsRefusedBeforeAnyLookup() {
+        String nonce = round.nonce();
+        byte[] sig = score("s-1", "team-A", 75).signature();
+        String tooLong = "x".repeat(Scoring.MAX_FIELD_LENGTH + 1);
+        Map<String, SignedScore> cases = new LinkedHashMap<>();
+        cases.put("no score at all", null);
+        cases.put("no id", new SignedScore(null, "R1", "team-A", "judge-1", 75, nonce, sig));
+        cases.put("id with a separator", new SignedScore("s|1", "R1", "team-A", "judge-1", 75, nonce, sig));
+        cases.put("id too long", new SignedScore(tooLong, "R1", "team-A", "judge-1", 75, nonce, sig));
+        cases.put("no round", new SignedScore("s-1", null, "team-A", "judge-1", 75, nonce, sig));
+        cases.put("round too long", new SignedScore("s-1", tooLong, "team-A", "judge-1", 75, nonce, sig));
+        cases.put("no team", new SignedScore("s-1", "R1", null, "judge-1", 75, nonce, sig));
+        cases.put("team too long", new SignedScore("s-1", "R1", tooLong, "judge-1", 75, nonce, sig));
+        cases.put("no judge", new SignedScore("s-1", "R1", "team-A", null, 75, nonce, sig));
+        cases.put("judge too long", new SignedScore("s-1", "R1", "team-A", tooLong, 75, nonce, sig));
+        cases.put("no nonce", new SignedScore("s-1", "R1", "team-A", "judge-1", 75, null, sig));
+        cases.put("nonce too long", new SignedScore("s-1", "R1", "team-A", "judge-1", 75, tooLong, sig));
+        cases.put("no signature", new SignedScore("s-1", "R1", "team-A", "judge-1", 75, nonce, null));
+        cases.put("short signature", new SignedScore("s-1", "R1", "team-A", "judge-1", 75, nonce, Arrays.copyOf(sig, 63)));
+        cases.forEach((name, sent) -> {
+            Receipt receipt = scoring.submit(sent);
+            assertFalse(receipt.accepted(), name);
+            assertEquals("malformed score", receipt.reason(), name);
+            assertEquals("", receipt.scoreId(), name);
+        });
+        assertEquals(0, journal.size());
+        assertTrue(published.isEmpty());
+    }
+
+    @Test
+    void fieldsExactlyAtTheLengthLimitAreNotMalformed() {
+        String atLimit = "x".repeat(Scoring.MAX_FIELD_LENGTH);
+        assertTrue(scoring.submit(score(atLimit, "team-A", 75)).accepted());
+        SignedScore longJudge = ScorePayload.sign(judgeKeys.getPrivate(), "s-2", "R1", "team-A", atLimit, 75, round.nonce());
+        assertEquals("unknown judge", scoring.submit(longJudge).reason());
     }
 
     @Test
