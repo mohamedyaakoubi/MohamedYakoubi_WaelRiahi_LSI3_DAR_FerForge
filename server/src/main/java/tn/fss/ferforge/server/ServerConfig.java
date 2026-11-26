@@ -25,13 +25,23 @@ public record ServerConfig(Path dataDir, int registryPort, int objectPort, Strin
                 parseCodes(env.getOrDefault("FERFORGE_ENROLL_CODES", "")));
     }
 
-    /** "judge-1:CODE1,judge-2:CODE2" to {CODE1: judge-1, CODE2: judge-2}. */
+    /**
+     * "judge-1:CODE1,judge-2:CODE2" to {CODE1: judge-1, CODE2: judge-2}. Incomplete pairs are skipped.
+     * A code or a judge listed twice stops the start: one would silently replace the other. The
+     * error never quotes a code.
+     */
     static Map<String, String> parseCodes(String text) {
         Map<String, String> codes = new LinkedHashMap<>();
         for (String pair : text.split(",")) {
             String[] parts = pair.trim().split(":", 2);
             if (parts.length == 2 && !parts[0].isBlank() && !parts[1].isBlank()) {
-                codes.put(parts[1].trim(), parts[0].trim());
+                String judge = parts[0].trim();
+                if (codes.containsValue(judge)) {
+                    throw new IllegalArgumentException("judge " + judge + " has two enrollment codes");
+                }
+                if (codes.put(parts[1].trim(), judge) != null) {
+                    throw new IllegalArgumentException("an enrollment code is listed twice");
+                }
             }
         }
         return codes;

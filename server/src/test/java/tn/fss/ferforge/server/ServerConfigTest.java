@@ -1,6 +1,8 @@
 package tn.fss.ferforge.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -48,5 +50,20 @@ class ServerConfigTest {
     void incompletePairsAreSkipped() {
         assertEquals(Map.of("CODE1", "judge-1"),
                 ServerConfig.parseCodes("judge-1:CODE1,broken,:CODE3,judge-4:, ,judge-5"));
+    }
+
+    @Test
+    void aCodeListedTwiceStopsTheStartWithoutQuotingIt() {
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> ServerConfig.parseCodes("judge-1:SECRET1,judge-2:SECRET1"));
+        assertEquals("an enrollment code is listed twice", error.getMessage());
+        assertFalse(error.getMessage().contains("SECRET1"));
+    }
+
+    @Test
+    void aJudgeWithTwoCodesStopsTheStart() {
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> ServerConfig.parseCodes("judge-1:SECRET1,judge-1:SECRET2"));
+        assertEquals("judge judge-1 has two enrollment codes", error.getMessage());
     }
 }
