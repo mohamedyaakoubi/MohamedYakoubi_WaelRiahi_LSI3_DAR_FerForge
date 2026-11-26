@@ -45,6 +45,9 @@ public final class SerialFilters {
             "java.rmi.dgc.*",
             "java.rmi.Remote",
             "java.lang.reflect.Proxy",
+            // the dynamic proxy class of an RMI stub (for example jdk.proxy2.$Proxy21); its handler
+            // must still pass this list, and only RMI's own handler (java.rmi.server.*) does
+            "jdk.proxy*",
             "tn.fss.ferforge.common.rmi.*",
             // exceptions RMI returns when a call fails on the network or on the server
             "java.lang.Throwable",
