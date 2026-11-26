@@ -17,6 +17,7 @@
         <module>server</module>
         <module>judge-app</module>
         <module>projector-app</module>
+        <module>judge-bot</module>
     </modules>
 
     <properties>

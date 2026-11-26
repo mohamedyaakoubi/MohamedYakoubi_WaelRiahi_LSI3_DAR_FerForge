@@ -48,6 +48,12 @@ public final class JudgeIdentity {
         return identity;
     }
 
+    /** A key pair that lives only in memory, for judge bots: nothing is written to disk. */
+    public static JudgeIdentity inMemory() {
+        KeyPair keys = Ed25519Keys.generate();
+        return new JudgeIdentity(null, new Properties(), keys.getPrivate(), Ed25519Keys.encodePublic(keys.getPublic()));
+    }
+
     public void rememberJudgeId(String judgeId) throws IOException {
         properties.setProperty("judgeId", judgeId);
         save();
@@ -66,6 +72,9 @@ public final class JudgeIdentity {
     }
 
     private void save() throws IOException {
+        if (file == null) {
+            return; // an in-memory identity
+        }
         Files.createDirectories(file.toAbsolutePath().getParent());
         try (Writer writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
             properties.store(writer, "Fer forge judge identity: keep this file private");
