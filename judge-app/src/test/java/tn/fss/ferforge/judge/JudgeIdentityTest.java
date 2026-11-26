@@ -36,6 +36,17 @@ class JudgeIdentityTest {
     }
 
     @Test
+    void anInMemoryIdentityWritesNothingAndStillRemembersItsJudgeId() throws Exception {
+        JudgeIdentity bot = JudgeIdentity.inMemory();
+        bot.rememberJudgeId("judge-3");
+        assertEquals("judge-3", bot.judgeId().orElseThrow());
+        assertTrue(Ed25519Keys.verify(bot.publicKeyBase64(), new byte[] {1}, Ed25519Keys.sign(bot.privateKey(), new byte[] {1})));
+        try (var listing = Files.list(dir)) {
+            assertEquals(0, listing.count());
+        }
+    }
+
+    @Test
     void aReceiptSignedByTheServerVerifiesAndAForgedOneDoesNot() {
         var server = Ed25519Keys.generate();
         byte[] signature = Ed25519Keys.sign(server.getPrivate(), Receipt.signedBytes("s-1", 4, "abcd"));
