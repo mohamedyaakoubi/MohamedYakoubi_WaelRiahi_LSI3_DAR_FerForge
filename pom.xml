@@ -14,6 +14,7 @@
     <modules>
         <module>common</module>
         <module>messaging</module>
+        <module>server</module>
         <module>judge-app</module>
         <module>projector-app</module>
     </modules>
@@ -35,7 +36,7 @@
         <shade-plugin.version>3.6.2</shade-plugin.version>
 
         <!-- Must equal tn.fss.ferforge.common.security.SerialFilters.PATTERN (checked by WalkingSkeletonTest). -->
-        <ferforge.serialFilter>maxdepth=20;maxrefs=10000;maxbytes=1048576;maxarray=1048576;tn.fss.ferforge.common.dto.*;java.lang.String;java.lang.Number;java.lang.Long;java.lang.Integer;java.lang.Boolean;java.lang.Enum;java.lang.Record;java.time.Ser;java.util.ImmutableCollections$*;java.util.CollSer;java.util.ArrayList;java.rmi.server.*;java.rmi.dgc.*;java.rmi.Remote;java.lang.reflect.Proxy;tn.fss.ferforge.common.rmi.*;java.lang.Throwable;java.lang.Exception;java.lang.RuntimeException;java.lang.Error;java.io.IOException;java.rmi.*Exception;java.rmi.ServerError;java.lang.StackTraceElement;java.util.Collections$EmptyList;java.util.Collections$UnmodifiableRandomAccessList;java.util.Collections$UnmodifiableList;java.util.Collections$UnmodifiableCollection;!*</ferforge.serialFilter>
+        <ferforge.serialFilter>maxdepth=20;maxrefs=10000;maxbytes=1048576;maxarray=1048576;tn.fss.ferforge.common.dto.*;java.lang.String;java.lang.Number;java.lang.Long;java.lang.Integer;java.lang.Boolean;java.lang.Enum;java.lang.Record;java.time.Ser;java.util.ImmutableCollections$*;java.util.CollSer;java.lang.Object;java.util.ArrayList;java.rmi.server.*;java.rmi.dgc.*;java.rmi.Remote;java.lang.reflect.Proxy;jdk.proxy*;tn.fss.ferforge.common.rmi.*;java.lang.Throwable;java.lang.Exception;java.lang.RuntimeException;java.lang.Error;java.io.IOException;java.rmi.*Exception;java.rmi.ServerError;java.lang.StackTraceElement;java.util.Collections$EmptyList;java.util.Collections$UnmodifiableRandomAccessList;java.util.Collections$UnmodifiableList;java.util.Collections$UnmodifiableCollection;!*</ferforge.serialFilter>
     </properties>
 
     <dependencyManagement>

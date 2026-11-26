@@ -39,12 +39,19 @@ public final class SerialFilters {
             "java.time.Ser",
             "java.util.ImmutableCollections$*",
             "java.util.CollSer",
+            // CollSer checks an Object[] while reading an immutable list, and the filter checks an
+            // array by its element type; java.lang.Object itself cannot run code, and each element
+            // read into the array is still checked against this list
+            "java.lang.Object",
             "java.util.ArrayList",
             // what RMI itself sends (stubs, object ids, leases) and our remote interface in stubs
             "java.rmi.server.*",
             "java.rmi.dgc.*",
             "java.rmi.Remote",
             "java.lang.reflect.Proxy",
+            // the dynamic proxy class of an RMI stub (for example jdk.proxy2.$Proxy21); its handler
+            // must still pass this list, and only RMI's own handler (java.rmi.server.*) does
+            "jdk.proxy*",
             "tn.fss.ferforge.common.rmi.*",
             // exceptions RMI returns when a call fails on the network or on the server
             "java.lang.Throwable",
