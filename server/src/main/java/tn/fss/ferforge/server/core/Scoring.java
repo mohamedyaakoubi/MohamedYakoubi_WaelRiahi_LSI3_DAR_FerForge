@@ -46,7 +46,6 @@ public final class Scoring {
     private final Map<String, Receipt> receiptsById = new HashMap<>();
     private final Map<String, SignedScore> scoresById = new HashMap<>();
     private final Map<String, long[]> totals = new LinkedHashMap<>(); // teamId -> {totalTenths, count}
-    private long seq;
 
     public Scoring(Round round, JudgeRegistry judges, Journal journal, Clock clock, PrivateKey serverKey,
                    Consumer<RankingEvent> publisher) {
@@ -58,6 +57,29 @@ public final class Scoring {
         this.publisher = publisher;
         for (String team : round.teams()) {
             totals.put(team, new long[2]);
+        }
+        replay(journal.entries());
+    }
+
+    /**
+     * Rebuilds the totals and the known score ids from the record, so a restart neither forgets
+     * the ranking nor counts a resent score twice (threat model T6). The record is the only source
+     * of truth. Ed25519 signatures are deterministic, so a rebuilt receipt is the receipt the judge
+     * got the first time.
+     */
+    private void replay(List<Journal.Entry> entries) {
+        for (Journal.Entry entry : entries) {
+            if (!"score".equals(entry.type())) {
+                continue;
+            }
+            SignedScore score = scoreOf(entry.payload());
+            receiptsById.put(score.scoreId(), receiptFor(score.scoreId(), entry, entry.serverMillis()));
+            scoresById.put(score.scoreId(), score);
+            long[] team = totals.get(score.teamId());
+            if (team != null && round.id().equals(score.roundId())) {
+                team[0] += score.tenths();
+                team[1] += 1;
+            }
         }
     }
 
@@ -81,13 +103,17 @@ public final class Scoring {
         long[] team = totals.get(score.teamId());
         team[0] += score.tenths();
         team[1] += 1;
-        seq++;
-        byte[] signature = Ed25519Keys.sign(serverKey, Receipt.signedBytes(score.scoreId(), entry.position(), entry.hash()));
-        Receipt receipt = new Receipt(score.scoreId(), true, "", entry.position(), entry.hash(), now, signature);
+        Receipt receipt = receiptFor(score.scoreId(), entry, now);
         receiptsById.put(score.scoreId(), receipt);
         scoresById.put(score.scoreId(), score);
-        publish(new RankingEvent(seq, round.id(), rankingRows()));
+        // numbered by the record, so the numbers keep growing after a restart and screens never stall
+        publish(new RankingEvent(entry.position() + 1, round.id(), rankingRows()));
         return receipt;
+    }
+
+    private Receipt receiptFor(String scoreId, Journal.Entry entry, long serverMillis) {
+        byte[] signature = Ed25519Keys.sign(serverKey, Receipt.signedBytes(scoreId, entry.position(), entry.hash()));
+        return new Receipt(scoreId, true, "", entry.position(), entry.hash(), serverMillis, signature);
     }
 
     /**
@@ -150,6 +176,12 @@ public final class Scoring {
         return a.roundId().equals(b.roundId()) && a.teamId().equals(b.teamId()) && a.judgeId().equals(b.judgeId())
                 && a.tenths() == b.tenths() && a.nonce().equals(b.nonce())
                 && java.util.Arrays.equals(a.signature(), b.signature());
+    }
+
+    private static SignedScore scoreOf(Map<String, Object> p) {
+        return new SignedScore((String) p.get("scoreId"), (String) p.get("roundId"), (String) p.get("teamId"),
+                (String) p.get("judgeId"), ((Number) p.get("tenths")).intValue(), (String) p.get("nonce"),
+                Base64.getDecoder().decode((String) p.get("signature")));
     }
 
     private static Map<String, Object> payloadOf(SignedScore s) {

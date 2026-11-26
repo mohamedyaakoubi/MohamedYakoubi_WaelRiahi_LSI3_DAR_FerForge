@@ -1,5 +1,6 @@
 package tn.fss.ferforge.server.core;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -225,6 +226,66 @@ class ScoringTest {
         Receipt receipt = brokerDown.submit(score("s-1", "team-A", 75));
         assertTrue(receipt.accepted());
         assertEquals(1, journal.size());
+    }
+
+    /** The server restarts: the record is reopened and the rules are built again from it. */
+    private Scoring restart(List<RankingEvent> events) throws Exception {
+        journal.close();
+        journal = Journal.open(dir.resolve("journal.jsonl"));
+        Round reopened = Round.open("R1", List.of("team-A", "team-B"), 600, clock);
+        var judges = new JudgeRegistry(Map.of("CODE-1", "judge-1"));
+        judges.enroll("CODE-1", Ed25519Keys.encodePublic(judgeKeys.getPublic()), "Judge One");
+        round = reopened;
+        return new Scoring(reopened, judges, journal, clock, serverKeys.getPrivate(), events::add);
+    }
+
+    @Test
+    void aRestartKeepsTheRankingAndTheEventNumbers() throws Exception {
+        scoring.submit(score("s-1", "team-A", 50));
+        scoring.submit(score("s-2", "team-B", 90));
+        List<RankingEvent> after = new ArrayList<>();
+        Scoring restarted = restart(after);
+        restarted.submit(score("s-3", "team-A", 70));
+        RankingEvent last = after.get(after.size() - 1);
+        assertEquals(3, last.seq());
+        RankingEvent.Row teamA = last.rows().stream().filter(r -> r.teamId().equals("team-A")).findFirst().orElseThrow();
+        RankingEvent.Row teamB = last.rows().stream().filter(r -> r.teamId().equals("team-B")).findFirst().orElseThrow();
+        assertEquals(120, teamA.totalTenths());
+        assertEquals(2, teamA.count());
+        assertEquals(90, teamB.totalTenths());
+        assertEquals(1, teamB.count());
+    }
+
+    @Test
+    void aScoreResentAfterARestartGetsItsFirstReceiptAndCountsOnce() throws Exception {
+        SignedScore sent = score("s-1", "team-A", 75);
+        Receipt first = scoring.submit(sent);
+        List<RankingEvent> after = new ArrayList<>();
+        Receipt again = restart(after).submit(sent);
+        assertTrue(again.accepted());
+        assertEquals(first.position(), again.position());
+        assertEquals(first.recordHash(), again.recordHash());
+        assertEquals(first.serverReceivedMillis(), again.serverReceivedMillis());
+        assertArrayEquals(first.serverSignature(), again.serverSignature());
+        assertEquals(1, journal.size());
+        assertTrue(after.isEmpty());
+    }
+
+    @Test
+    void scoresOfAnotherRoundDoNotCountButTheirIdsStayUsed() throws Exception {
+        scoring.submit(score("s-1", "team-A", 75));
+        journal.close();
+        journal = Journal.open(dir.resolve("journal.jsonl"));
+        Round next = Round.open("R2", List.of("team-A", "team-B"), 600, clock);
+        var judges = new JudgeRegistry(Map.of("CODE-1", "judge-1"));
+        judges.enroll("CODE-1", Ed25519Keys.encodePublic(judgeKeys.getPublic()), "Judge One");
+        List<RankingEvent> events = new ArrayList<>();
+        Scoring second = new Scoring(next, judges, journal, clock, serverKeys.getPrivate(), events::add);
+        second.submit(ScorePayload.sign(judgeKeys.getPrivate(), "s-2", "R2", "team-B", "judge-1", 40, next.nonce()));
+        RankingEvent.Row teamA = events.get(0).rows().stream().filter(r -> r.teamId().equals("team-A")).findFirst().orElseThrow();
+        assertEquals(0, teamA.count());
+        SignedScore reused = ScorePayload.sign(judgeKeys.getPrivate(), "s-1", "R2", "team-A", "judge-1", 60, next.nonce());
+        assertEquals("score id already used with other content", second.submit(reused).reason());
     }
 
     private static List<String> teamOrder(RankingEvent event) {
