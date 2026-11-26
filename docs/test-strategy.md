@@ -35,3 +35,21 @@ For every slice, before writing code:
 ## 4. Definition of done
 
 Each slice is done only when: every requirement id of the slice has a test that failed before and passes after; threat and failure rows are written and tested; all tests pass; the mutation score on the slice's core classes is at least 70%; network slices ran on at least two real machines; the documents are updated; the other team member reviewed the change.
+
+## 5. What mutation testing covers, and what it leaves out
+
+PIT runs on `common`, `messaging` and `server` (`./mvnw -pl common,messaging,server org.pitest:pitest-maven:mutationCoverage`) and fails the build below 70% in any of them.
+
+Left out, on purpose:
+
+| What | Why | What covers it instead |
+|---|---|---|
+| `FerForgeServer` (the server's wiring class) | It only starts the broker, the registry and JNDI. It installs the JVM-wide deserialization filter and opens network ports, which PIT's worker process cannot host (PIT talks to its worker through Java serialization). Its rules were moved into classes PIT does mutate (`ServerKeys`, `ServerConfig`, `Scoring`, `Journal`). | `WalkingSkeletonTest`, in every normal build |
+| `WalkingSkeletonTest` as a PIT test | Same reason: it needs the JVM-wide filter. | It runs in every normal build |
+| The two desktop apps | JavaFX screens; their logic (`JudgeClient`, `RankingBoard`) has unit tests. | Unit tests, and the two-machine run of each slice |
+
+Mutants that survive on purpose, because no test can see them:
+
+| Mutant | Why it survives |
+|---|---|
+| `Journal.append`: the call to `FileChannel.force` removed | `force` only matters if the machine loses power between the write and the disk flush. A test cannot cut the power; the call stays because a receipt must never name a record that a power cut could erase. |
