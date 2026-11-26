@@ -1,0 +1,4 @@
+# The image build context is the server jar only, so .git, IDE files and anything local never
+# reach an image or a registry.
+*
+!server/target/ferforge-server.jar
