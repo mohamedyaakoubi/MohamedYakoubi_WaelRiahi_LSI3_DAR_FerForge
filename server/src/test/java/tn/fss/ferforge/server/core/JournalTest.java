@@ -1,0 +1,74 @@
+package tn.fss.ferforge.server.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** F10 and threat model T4: the record is a hash chain, written to disk, and checked when read back. */
+class JournalTest {
+
+    @TempDir
+    Path dir;
+
+    @Test
+    void eachRecordPointsToThePreviousOne() throws Exception {
+        try (Journal journal = Journal.open(dir.resolve("j.jsonl"))) {
+            var first = journal.append("score", Map.of("teamId", "team-A"), 1000);
+            var second = journal.append("score", Map.of("teamId", "team-B"), 2000);
+            assertEquals(Journal.GENESIS, first.prevHash());
+            assertEquals(first.hash(), second.prevHash());
+            assertEquals(0, first.position());
+            assertEquals(1, second.position());
+        }
+    }
+
+    @Test
+    void reopeningReadsAndChecksTheWholeChain() throws Exception {
+        Path file = dir.resolve("j.jsonl");
+        String lastHash;
+        try (Journal journal = Journal.open(file)) {
+            journal.append("score", Map.of("teamId", "team-A"), 1000);
+            lastHash = journal.append("score", Map.of("teamId", "team-B"), 2000).hash();
+        }
+        try (Journal again = Journal.open(file)) {
+            assertEquals(2, again.size());
+            assertEquals(lastHash, again.headHash());
+            var third = again.append("score", Map.of("teamId", "team-A"), 3000);
+            assertEquals(lastHash, third.prevHash());
+        }
+    }
+
+    @Test
+    void anEditedRecordIsDetected() throws Exception {
+        Path file = dir.resolve("j.jsonl");
+        try (Journal journal = Journal.open(file)) {
+            journal.append("score", Map.of("teamId", "team-A", "tenths", 60), 1000);
+            journal.append("score", Map.of("teamId", "team-B", "tenths", 70), 2000);
+        }
+        String text = Files.readString(file, StandardCharsets.UTF_8).replace("\"tenths\":60", "\"tenths\":90");
+        Files.writeString(file, text, StandardCharsets.UTF_8);
+        var error = assertThrows(IllegalStateException.class, () -> Journal.open(file));
+        assertEquals("record 0 does not match its fingerprint", error.getMessage());
+    }
+
+    @Test
+    void aDeletedRecordIsDetected() throws Exception {
+        Path file = dir.resolve("j.jsonl");
+        try (Journal journal = Journal.open(file)) {
+            journal.append("score", Map.of("teamId", "team-A"), 1000);
+            journal.append("score", Map.of("teamId", "team-B"), 2000);
+            journal.append("score", Map.of("teamId", "team-C"), 3000);
+        }
+        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        Files.write(file, List.of(lines.get(0), lines.get(2)), StandardCharsets.UTF_8);
+        var error = assertThrows(IllegalStateException.class, () -> Journal.open(file));
+        assertEquals("record 1 does not follow record 0", error.getMessage());
+    }
+}
