@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -122,6 +124,71 @@ class ScoringTest {
     void aMarkOutOfRangeIsRefused() {
         assertEquals("mark out of range", scoring.submit(score("s-1", "team-A", 101)).reason());
         assertEquals("mark out of range", scoring.submit(score("s-2", "team-A", -1)).reason());
+    }
+
+    @Test
+    void theLowestAndHighestMarksAreAccepted() {
+        assertTrue(scoring.submit(score("s-1", "team-A", 0)).accepted());
+        assertTrue(scoring.submit(score("s-2", "team-A", Scoring.MAX_TENTHS)).accepted());
+    }
+
+    @Test
+    void theRecordHoldsTheWholeSignedScore() {
+        SignedScore sent = score("s-1", "team-A", 75);
+        scoring.submit(sent);
+        Journal.Entry entry = journal.entries().get(0);
+        assertEquals("score", entry.type());
+        Map<String, Object> payload = entry.payload();
+        assertEquals("s-1", payload.get("scoreId"));
+        assertEquals("R1", payload.get("roundId"));
+        assertEquals("team-A", payload.get("teamId"));
+        assertEquals("judge-1", payload.get("judgeId"));
+        assertEquals(75, payload.get("tenths"));
+        assertEquals(round.nonce(), payload.get("nonce"));
+        assertEquals(Base64.getEncoder().encodeToString(sent.signature()), payload.get("signature"));
+    }
+
+    @Test
+    void theRankingPutsTheBestAverageFirst() {
+        scoring.submit(score("s-1", "team-A", 50));
+        scoring.submit(score("s-2", "team-B", 90));
+        assertEquals(List.of("team-B", "team-A"), teamOrder(published.get(published.size() - 1)));
+    }
+
+    @Test
+    void equalAveragesAreOrderedByTeamName() throws Exception {
+        Round reversed = Round.open("R1", List.of("team-B", "team-A"), 600, clock);
+        var judges = new JudgeRegistry(Map.of("CODE-1", "judge-1"));
+        judges.enroll("CODE-1", Ed25519Keys.encodePublic(judgeKeys.getPublic()), "Judge One");
+        List<RankingEvent> events = new ArrayList<>();
+        Scoring other = new Scoring(reversed, judges, journal, clock, serverKeys.getPrivate(), events::add);
+        other.submit(ScorePayload.sign(judgeKeys.getPrivate(), "t-1", "R1", "team-B", "judge-1", 60, reversed.nonce()));
+        other.submit(ScorePayload.sign(judgeKeys.getPrivate(), "t-2", "R1", "team-A", "judge-1", 60, reversed.nonce()));
+        assertEquals(List.of("team-A", "team-B"), teamOrder(events.get(events.size() - 1)));
+    }
+
+    @Test
+    void rankingEventsAreNumberedInOrderAndADuplicatePublishesNothing() {
+        scoring.submit(score("s-1", "team-A", 10));
+        scoring.submit(score("s-1", "team-A", 10));
+        scoring.submit(score("s-2", "team-B", 20));
+        assertEquals(List.of(1L, 2L), published.stream().map(RankingEvent::seq).toList());
+    }
+
+    @Test
+    void aBrokerFailureDoesNotLoseTheScore() throws Exception {
+        var judges = new JudgeRegistry(Map.of("CODE-1", "judge-1"));
+        judges.enroll("CODE-1", Ed25519Keys.encodePublic(judgeKeys.getPublic()), "Judge One");
+        Scoring brokerDown = new Scoring(round, judges, journal, clock, serverKeys.getPrivate(), event -> {
+            throw new IllegalStateException("broker down");
+        });
+        Receipt receipt = brokerDown.submit(score("s-1", "team-A", 75));
+        assertTrue(receipt.accepted());
+        assertEquals(1, journal.size());
+    }
+
+    private static List<String> teamOrder(RankingEvent event) {
+        return event.rows().stream().map(RankingEvent.Row::teamId).toList();
     }
 
     @Test

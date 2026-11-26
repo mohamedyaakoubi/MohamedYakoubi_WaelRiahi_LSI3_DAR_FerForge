@@ -34,6 +34,8 @@
         <surefire-plugin.version>3.6.1</surefire-plugin.version>
         <enforcer-plugin.version>3.7.0</enforcer-plugin.version>
         <shade-plugin.version>3.6.2</shade-plugin.version>
+        <pitest.version>1.30.2</pitest.version>
+        <pitest-junit5.version>1.2.3</pitest-junit5.version>
 
         <!-- Must equal tn.fss.ferforge.common.security.SerialFilters.PATTERN (checked by WalkingSkeletonTest). -->
         <ferforge.serialFilter>maxdepth=20;maxrefs=10000;maxbytes=1048576;maxarray=1048576;tn.fss.ferforge.common.dto.*;java.lang.String;java.lang.Number;java.lang.Long;java.lang.Integer;java.lang.Boolean;java.lang.Enum;java.lang.Record;java.time.Ser;java.util.ImmutableCollections$*;java.util.CollSer;java.lang.Object;java.util.ArrayList;java.rmi.server.*;java.rmi.dgc.*;java.rmi.Remote;java.lang.reflect.Proxy;jdk.proxy*;tn.fss.ferforge.common.rmi.*;java.lang.Throwable;java.lang.Exception;java.lang.RuntimeException;java.lang.Error;java.io.IOException;java.rmi.*Exception;java.rmi.ServerError;java.lang.StackTraceElement;java.util.Collections$EmptyList;java.util.Collections$UnmodifiableRandomAccessList;java.util.Collections$UnmodifiableList;java.util.Collections$UnmodifiableCollection;!*</ferforge.serialFilter>
@@ -97,6 +99,42 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-shade-plugin</artifactId>
                     <version>${shade-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.pitest</groupId>
+                    <artifactId>pitest-maven</artifactId>
+                    <version>${pitest.version}</version>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.pitest</groupId>
+                            <artifactId>pitest-junit5-plugin</artifactId>
+                            <version>${pitest-junit5.version}</version>
+                        </dependency>
+                    </dependencies>
+                    <configuration>
+                        <targetClasses>
+                            <param>tn.fss.ferforge.*</param>
+                        </targetClasses>
+                        <!-- PIT talks to its worker JVM through Java serialization, so the project's
+                             allow-list must not be set there: it would refuse PIT's own classes. The one
+                             test that requires the JVM-wide filter runs in the normal build instead. -->
+                        <parseSurefireArgLine>false</parseSurefireArgLine>
+                        <excludedTestClasses>
+                            <param>tn.fss.ferforge.server.WalkingSkeletonTest</param>
+                        </excludedTestClasses>
+                        <!-- The server's wiring class only starts the parts (broker, registry, JNDI);
+                             WalkingSkeletonTest covers it in every normal build. Its rules live in
+                             classes that are mutated here (docs/test-strategy.md, section 5). -->
+                        <excludedClasses>
+                            <param>tn.fss.ferforge.server.FerForgeServer</param>
+                        </excludedClasses>
+                        <mutationThreshold>70</mutationThreshold>
+                        <outputFormats>
+                            <param>HTML</param>
+                            <param>XML</param>
+                        </outputFormats>
+                        <timestampedReports>false</timestampedReports>
+                    </configuration>
                 </plugin>
             </plugins>
         </pluginManagement>
