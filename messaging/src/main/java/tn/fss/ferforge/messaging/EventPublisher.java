@@ -7,11 +7,11 @@ import jakarta.jms.MessageProducer;
 import jakarta.jms.Session;
 import java.util.HashMap;
 import java.util.Map;
-import org.apache.activemq.ActiveMQConnectionFactory;
 
 /**
  * Publishes JSON text messages on JMS topics. One connection and one session for the publisher;
  * {@link #publish} is synchronized because a JMS session must not be used by two threads at once.
+ * The connection is not started: starting is only needed to receive messages.
  */
 public final class EventPublisher implements AutoCloseable {
 
@@ -20,9 +20,8 @@ public final class EventPublisher implements AutoCloseable {
     private final Map<String, MessageProducer> producers = new HashMap<>();
 
     public EventPublisher(String brokerUrl) throws JMSException {
-        this.connection = new ActiveMQConnectionFactory(brokerUrl).createConnection();
+        this.connection = Jms.factory(brokerUrl).createConnection();
         this.session = connection.createSession(false, Session.AUTO_ACKNOWLEDGE);
-        connection.start();
     }
 
     public synchronized void publish(String topic, String json) throws JMSException {

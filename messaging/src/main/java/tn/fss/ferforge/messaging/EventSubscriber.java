@@ -5,7 +5,6 @@ import jakarta.jms.JMSException;
 import jakarta.jms.Session;
 import jakarta.jms.TextMessage;
 import java.util.function.Consumer;
-import org.apache.activemq.ActiveMQConnectionFactory;
 
 /**
  * Receives the JSON text messages of one topic asynchronously (a JMS listener, as in the course's
@@ -16,7 +15,7 @@ public final class EventSubscriber implements AutoCloseable {
     private final Connection connection;
 
     public EventSubscriber(String brokerUrl, String topic, Consumer<String> onJson) throws JMSException {
-        this.connection = new ActiveMQConnectionFactory(brokerUrl).createConnection();
+        this.connection = Jms.factory(brokerUrl).createConnection();
         Session session = connection.createSession(false, Session.AUTO_ACKNOWLEDGE);
         session.createConsumer(session.createTopic(topic)).setMessageListener(message -> {
             try {
