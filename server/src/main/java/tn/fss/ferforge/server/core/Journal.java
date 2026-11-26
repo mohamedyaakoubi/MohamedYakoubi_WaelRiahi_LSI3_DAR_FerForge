@@ -29,6 +29,11 @@ public final class Journal implements AutoCloseable {
 
     private final FileChannel channel;
     private final List<Entry> entries;
+    /**
+     * Set when a write fails. The file may then hold part of a record that memory does not, so every
+     * later write is refused instead of extending a chain that would no longer verify.
+     */
+    private boolean broken;
 
     private Journal(FileChannel channel, List<Entry> entries) {
         this.channel = channel;
@@ -63,6 +68,9 @@ public final class Journal implements AutoCloseable {
     }
 
     public synchronized Entry append(String type, Map<String, Object> payload, long serverMillis) {
+        if (broken) {
+            throw new IllegalStateException("an earlier write to the record failed; restart the server");
+        }
         long position = entries.size();
         String prev = entries.isEmpty() ? GENESIS : entries.get(entries.size() - 1).hash();
         String hash = hashOf(position, type, payload, serverMillis, prev);
@@ -73,6 +81,7 @@ public final class Journal implements AutoCloseable {
             channel.write(ByteBuffer.wrap((CanonicalJson.write(line) + "\n").getBytes(StandardCharsets.UTF_8)));
             channel.force(true);
         } catch (IOException e) {
+            broken = true;
             throw new IllegalStateException("could not write the record to disk", e);
         }
         entries.add(entry);

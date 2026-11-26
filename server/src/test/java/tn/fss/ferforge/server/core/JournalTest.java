@@ -59,6 +59,21 @@ class JournalTest {
     }
 
     @Test
+    void afterAFailedWriteNothingMoreIsWrittenOrKept() throws Exception {
+        Journal journal = Journal.open(dir.resolve("j.jsonl"));
+        journal.append("score", Map.of("teamId", "team-A"), 1000);
+        journal.close(); // the disk "fails": the channel is gone
+        var first = assertThrows(IllegalStateException.class,
+                () -> journal.append("score", Map.of("teamId", "team-B"), 2000));
+        assertEquals("could not write the record to disk", first.getMessage());
+        var second = assertThrows(IllegalStateException.class,
+                () -> journal.append("score", Map.of("teamId", "team-C"), 3000));
+        assertEquals("an earlier write to the record failed; restart the server", second.getMessage());
+        assertEquals(1, journal.size());
+        assertEquals(1, journal.entries().size());
+    }
+
+    @Test
     void aDeletedRecordIsDetected() throws Exception {
         Path file = dir.resolve("j.jsonl");
         try (Journal journal = Journal.open(file)) {
