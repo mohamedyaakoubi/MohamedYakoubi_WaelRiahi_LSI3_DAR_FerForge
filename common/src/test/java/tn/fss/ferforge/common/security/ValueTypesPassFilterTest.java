@@ -1,0 +1,62 @@
+package tn.fss.ferforge.common.security;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InvalidClassException;
+import java.io.ObjectInputFilter;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import tn.fss.ferforge.common.dto.EnrollResult;
+import tn.fss.ferforge.common.dto.Receipt;
+import tn.fss.ferforge.common.dto.RoundView;
+import tn.fss.ferforge.common.dto.SignedScore;
+
+/**
+ * Threat model T1, other side of the coin: every value type that crosses RMI must pass the
+ * allow-list, or the call fails at run time. Names every refused class on failure.
+ */
+class ValueTypesPassFilterTest {
+
+    static Stream<Object> valueTypes() {
+        return Stream.of(
+                new RoundView("R1", List.copyOf(List.of("team-A", "team-B")), true, 600_000, "nonce", "key"),
+                new RoundView("R1", List.of("team-A", "team-B", "team-C"), false, 0, "nonce", "key"),
+                new Receipt("s-1", true, "", 3, "abc", 1_000, new byte[64]),
+                Receipt.rejected("s-1", "round closed"),
+                new EnrollResult(true, "judge-1", ""),
+                new SignedScore("s-1", "R1", "team-A", "judge-1", 75, "nonce", new byte[64]));
+    }
+
+    @ParameterizedTest
+    @MethodSource("valueTypes")
+    void passesTheAllowList(Object value) throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        try (var out = new ObjectOutputStream(bytes)) {
+            out.writeObject(value);
+        }
+        List<String> refused = new ArrayList<>();
+        ObjectInputFilter project = SerialFilters.filter();
+        ObjectInputFilter recording = info -> {
+            ObjectInputFilter.Status status = project.checkInput(info);
+            if (status == ObjectInputFilter.Status.REJECTED) {
+                refused.add(info.serialClass() == null ? "(limit: depth " + info.depth() + ", refs " + info.references()
+                        + ", bytes " + info.streamBytes() + ", array " + info.arrayLength() + ")" : info.serialClass().getName());
+            }
+            return status;
+        };
+        try (var in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            in.setObjectInputFilter(recording);
+            in.readObject();
+        } catch (InvalidClassException expectedWhenRefused) {
+            // the list below says what was refused
+        }
+        assertEquals(List.of(), refused, "refused while reading " + value.getClass().getSimpleName());
+    }
+}

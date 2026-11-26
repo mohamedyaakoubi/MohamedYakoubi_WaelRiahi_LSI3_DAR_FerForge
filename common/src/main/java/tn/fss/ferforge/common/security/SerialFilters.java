@@ -39,6 +39,10 @@ public final class SerialFilters {
             "java.time.Ser",
             "java.util.ImmutableCollections$*",
             "java.util.CollSer",
+            // CollSer checks an Object[] while reading an immutable list, and the filter checks an
+            // array by its element type; java.lang.Object itself cannot run code, and each element
+            // read into the array is still checked against this list
+            "java.lang.Object",
             "java.util.ArrayList",
             // what RMI itself sends (stubs, object ids, leases) and our remote interface in stubs
             "java.rmi.server.*",
