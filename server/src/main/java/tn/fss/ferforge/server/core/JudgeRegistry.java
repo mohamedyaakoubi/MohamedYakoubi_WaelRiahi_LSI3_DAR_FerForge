@@ -21,9 +21,12 @@ public final class JudgeRegistry {
     }
 
     public synchronized EnrollResult enroll(String code, String publicKeyBase64, String displayName) {
-        String judgeId = unusedCodes.get(code);
+        String judgeId = unusedCodes.get(code); // a HashMap: a null code simply finds nothing
         if (judgeId == null) {
             return new EnrollResult(false, "", "unknown or used code");
+        }
+        if (publicKeyBase64 == null) {
+            return new EnrollResult(false, "", "invalid public key");
         }
         try {
             Ed25519Keys.decodePublic(publicKeyBase64);

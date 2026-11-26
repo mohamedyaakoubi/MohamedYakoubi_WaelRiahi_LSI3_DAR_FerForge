@@ -6,7 +6,8 @@ import java.util.Map;
 import tn.fss.ferforge.common.json.CanonicalJson;
 
 /**
- * The ranking published after each accepted score. {@code seq} grows by one per event, so a screen
+ * The ranking published after each accepted score. {@code seq} is the record position of that score
+ * plus one: it grows with the record and keeps growing after a server restart, so a screen
  * can tell that it missed events (design F6).
  */
 public record RankingEvent(long seq, String roundId, List<Row> rows) {
