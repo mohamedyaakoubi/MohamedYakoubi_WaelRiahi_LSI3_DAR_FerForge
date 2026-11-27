@@ -4,8 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import tn.fss.ferforge.common.crypto.Ed25519Keys;
+import tn.fss.ferforge.common.dto.Feedback;
 import tn.fss.ferforge.common.dto.SignedScore;
 
 /** F4: what exactly a judge signs, and that every signed field is covered. */
@@ -41,5 +44,17 @@ class ScorePayloadTest {
         SignedScore replayed = new SignedScore(score.scoreId(), "R2", score.teamId(), score.judgeId(),
                 score.tenths(), score.nonce(), score.signature());
         assertFalse(ScorePayload.verify(replayed, Ed25519Keys.encodePublic(keys.getPublic())));
+    }
+
+    @Test
+    void theFingerprintOfTheWordsDoesNotDependOnTheOrderTheyWereTyped() {
+        Map<String, String> oneOrder = new LinkedHashMap<>();
+        oneOrder.put("a", "first");
+        oneOrder.put("b", "second");
+        Map<String, String> otherOrder = new LinkedHashMap<>();
+        otherOrder.put("b", "second");
+        otherOrder.put("a", "first");
+        assertEquals(ScorePayload.feedbackHash(new Feedback(oneOrder, "w", "i", Map.of())),
+                ScorePayload.feedbackHash(new Feedback(otherOrder, "w", "i", Map.of())));
     }
 }
