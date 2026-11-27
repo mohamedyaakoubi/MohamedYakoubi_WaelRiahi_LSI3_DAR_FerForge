@@ -70,7 +70,7 @@ class ScoringTest {
         assertTrue(Ed25519Keys.verify(Ed25519Keys.encodePublic(serverKeys.getPublic()),
                 Receipt.signedBytes("s-1", 0, receipt.recordHash()), receipt.serverSignature()));
         assertEquals(1, published.size());
-        assertEquals(75, published.get(0).rows().get(0).totalTenths());
+        assertEquals(75, published.get(0).rows().get(0).averageTenths());
     }
 
     @Test
@@ -250,9 +250,9 @@ class ScoringTest {
         assertEquals(3, last.seq());
         RankingEvent.Row teamA = last.rows().stream().filter(r -> r.teamId().equals("team-A")).findFirst().orElseThrow();
         RankingEvent.Row teamB = last.rows().stream().filter(r -> r.teamId().equals("team-B")).findFirst().orElseThrow();
-        assertEquals(120, teamA.totalTenths());
+        assertEquals(60, teamA.averageTenths()); // (50 + 70) / 2
         assertEquals(2, teamA.count());
-        assertEquals(90, teamB.totalTenths());
+        assertEquals(90, teamB.averageTenths());
         assertEquals(1, teamB.count());
     }
 
@@ -319,7 +319,7 @@ class ScoringTest {
         }
         pool.shutdown();
         assertEquals(threads * perThread, journal.size());
-        long total = published.get(published.size() - 1).rows().stream().mapToLong(RankingEvent.Row::totalTenths).sum();
+        long total = published.get(published.size() - 1).rows().stream().mapToLong(r -> (long) r.averageTenths() * r.count()).sum();
         assertEquals(threads * perThread * 10L, total);
     }
 

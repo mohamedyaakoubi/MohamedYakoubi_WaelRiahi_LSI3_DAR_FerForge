@@ -6,27 +6,34 @@ import java.util.Map;
 import tn.fss.ferforge.common.json.CanonicalJson;
 
 /**
- * The ranking published after each accepted score. {@code seq} is the record position of that score
- * plus one: it grows with the record and keeps growing after a server restart, so a screen
- * can tell that it missed events (design F6).
+ * The ranking of the current round, published after each change (design F6). {@code seq} is the
+ * record position of the change plus one: it grows with the record and keeps growing after a
+ * server restart, so a screen can drop an older ranking. Gaps are normal (most record entries
+ * publish no ranking), and each event carries the whole ranking, so a skipped one loses nothing.
+ * {@code maxTenths} is the grid's highest possible total, so a screen can show "18.5 / 30".
  */
-public record RankingEvent(long seq, String roundId, List<Row> rows) {
+public record RankingEvent(long seq, String roundId, int maxTenths, List<Row> rows) {
 
     public static final String TYPE = "ranking";
 
-    /** One team's line: total of all marks in tenths, and how many marks. */
-    public record Row(String teamId, long totalTenths, int count) {
-        public long averageTenths() {
-            return count == 0 ? 0 : Math.round((double) totalTenths / count);
-        }
+    public RankingEvent {
+        rows = List.copyOf(rows);
     }
+
+    /**
+     * One team's line: its display name, its average total in tenths (the average of its
+     * evaluations, plus any points the system fills in) and how many evaluations it has.
+     */
+    public record Row(String teamId, String name, int averageTenths, int count) {}
 
     public String toJson() {
         List<Map<String, Object>> list = new ArrayList<>();
         for (Row row : rows) {
-            list.add(Map.of("teamId", row.teamId(), "totalTenths", row.totalTenths(), "count", row.count()));
+            list.add(Map.of("teamId", row.teamId(), "name", row.name(), "averageTenths", row.averageTenths(),
+                    "count", row.count()));
         }
-        return CanonicalJson.write(Map.of("type", TYPE, "seq", seq, "roundId", roundId, "rows", list));
+        return CanonicalJson.write(Map.of("type", TYPE, "seq", seq, "roundId", roundId, "maxTenths", maxTenths,
+                "rows", list));
     }
 
     @SuppressWarnings("unchecked")
@@ -37,9 +44,10 @@ public record RankingEvent(long seq, String roundId, List<Row> rows) {
         }
         List<Row> rows = new ArrayList<>();
         for (Map<String, Object> row : (List<Map<String, Object>>) map.get("rows")) {
-            rows.add(new Row((String) row.get("teamId"), ((Number) row.get("totalTenths")).longValue(),
-                    ((Number) row.get("count")).intValue()));
+            rows.add(new Row((String) row.get("teamId"), (String) row.get("name"),
+                    ((Number) row.get("averageTenths")).intValue(), ((Number) row.get("count")).intValue()));
         }
-        return new RankingEvent(((Number) map.get("seq")).longValue(), (String) map.get("roundId"), List.copyOf(rows));
+        return new RankingEvent(((Number) map.get("seq")).longValue(), (String) map.get("roundId"),
+                ((Number) map.get("maxTenths")).intValue(), rows);
     }
 }

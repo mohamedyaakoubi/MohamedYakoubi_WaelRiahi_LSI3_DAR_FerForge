@@ -74,7 +74,7 @@ class WalkingSkeletonTest {
                 RankingEvent event = events.poll(5, TimeUnit.SECONDS);
                 assertTrue(event != null, "the ranking event should arrive");
                 assertEquals("team-A", event.rows().get(0).teamId());
-                assertEquals(75, event.rows().get(0).totalTenths());
+                assertEquals(75, event.rows().get(0).averageTenths());
             }
         }
     }

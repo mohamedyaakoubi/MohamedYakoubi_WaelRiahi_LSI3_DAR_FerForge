@@ -107,7 +107,7 @@ public final class Scoring {
         receiptsById.put(score.scoreId(), receipt);
         scoresById.put(score.scoreId(), score);
         // numbered by the record, so the numbers keep growing after a restart and screens never stall
-        publish(new RankingEvent(entry.position() + 1, round.id(), rankingRows()));
+        publish(new RankingEvent(entry.position() + 1, round.id(), MAX_TENTHS, rankingRows()));
         return receipt;
     }
 
@@ -166,7 +166,7 @@ public final class Scoring {
 
     private List<RankingEvent.Row> rankingRows() {
         List<RankingEvent.Row> rows = new ArrayList<>();
-        totals.forEach((team, t) -> rows.add(new RankingEvent.Row(team, t[0], (int) t[1])));
+        totals.forEach((team, t) -> rows.add(new RankingEvent.Row(team, team, (int) Math.round((double) t[0] / t[1]), (int) t[1])));
         rows.sort(Comparator.comparingLong(RankingEvent.Row::averageTenths).reversed()
                 .thenComparing(RankingEvent.Row::teamId));
         return rows;
