@@ -34,7 +34,7 @@ Honest judge; dishonest judge (wants to change, add or late-submit scores); team
 |---|---|---|---|---|
 | T1 | E | A crafted serialized object sent to an RMI port runs code on the server (Java deserialization gadget chain). | Allow-list filter on every object stream (ending in `!*`), installed JVM-wide by each program before any network code, plus the RMI registry and distributed garbage collector filters; RMI ports never public. | `SerialFiltersTest` (S0, S1); `StubPassesFilterTest` and `ValueTypesPassFilterTest` (S1): what RMI really sends passes, nothing else |
 | T2 | S | Someone scores in another judge's name. | Scores are signed with the judge's Ed25519 key; the server checks the signature against the key bound at enrollment. | S1, S2 tests |
-| T3 | S | An attacker uses an enrollment code before the judge. | One-time codes, short validity, bound to the first public key; the organizer sees which key took each code. | S2 tests |
+| T3 | S | An attacker uses an enrollment code before the judge. | One-time codes issued by the organizer, with an expiry, bound to the first public key; the organizer sees which codes were used; a code can be revoked. | `EnrollmentTest` (S2) |
 | T4 | T | A score is changed or deleted in the stored record. | Hash chain; anchors on Hedera; audit tool. | S5, S6 tests |
 | T5 | T | The operator rewrites the whole record (drops a score and recomputes every fingerprint). | Anchors published on a topic with no admin key; judges keep the server's signed receipts. | S6 tests |
 | T6 | T | A captured signed score is replayed later or in another round. | Each signed score carries a unique id, the round and a round nonce; duplicates and wrong rounds are refused. | S1, S3 tests |
@@ -42,18 +42,26 @@ Honest judge; dishonest judge (wants to change, add or late-submit scores); team
 | T8 | T | Someone changes the server's date during a round. | Deadlines measured as elapsed monotonic time since the round opened. | S1 test |
 | T9 | R | A judge denies having sent a score. | Signed scores in the record. | S1, S5 tests |
 | T10 | R | The organizer denies having extended a round. | Extensions are records with a reason, anchored. | S4, S6 tests |
-| T11 | I | A reviewed team learns who reviewed them. | Reviewer identity hidden in team-facing views and exports; visible only to the teacher's role. | S2 tests |
+| T11 | I | A reviewed team learns who reviewed them. | Judge ids are pseudonyms chosen by the organizer, and names never reach the server: only the organizer (the teacher in peer review) can map an id to a person. Team-facing views and exports leave the id out. | `OrganizerTest` (S2: ids are the organizer's); S9 views |
 | T12 | I | Network eavesdropping on scores. | Private network plus TLS. | S1, S11 checks |
 | T13 | D | Flooding the server with scores or heartbeats. | A malformed score (missing field, field over 64 characters, odd score id, signature of the wrong size) is refused before any lookup or write (S1); per-judge rate limits; signed heartbeats (HMAC) dropped cheaply when invalid. | `ScoringTest` (S1); S3, S4 tests |
 | T14 | D | Someone spends the AI budget. | Server-side metering with caps per user, per day and in total; refusal before the call. | S8 tests |
-| T15 | E | A judge calls organizer operations. | Separate remote interfaces with role checks on the server side. | S2 tests |
+| T15 | E | A judge, or anyone on the private network, calls organizer operations (opens, extends or closes a round, issues codes). | A separate remote interface; every organizer command is signed with the organizer's key, bound once with a bootstrap code; no default organizer. | `OrganizerTest` (S2) |
 | T16 | I | A secret (key, password, token) lands in the repository or a log. | Secrets only in local or cloud secret storage; keys loaded by one function that never prints them; secret scan before the repository is published. | S0 ignore rules; S10 scan |
 | T17 | T | A dependency or CI action is replaced by a malicious version. | Dependency versions pinned in the build; CI actions pinned by commit hash; CI token read-only. | S0 CI file |
 | T18 | D | The automatic billing stop shuts the cloud machine down. | Everything is rebuilt from the repository; the record has an off-site copy. | S5 restore test |
 | T19 | T | A failed disk write leaves part of a record in the file, and later scores extend a chain that no longer verifies. | After a failed write the record refuses every later write until the server restarts; at start the whole chain is checked. | `JournalTest` (S1) |
 | T20 | S | The server's receipt key is swapped or damaged, so receipts can no longer be checked. | The server refuses to start when its public key file does not belong to its private key; the private key file is readable by its owner only; errors never show key content. | `ServerKeysTest` (S1) |
 | T21 | E | An administration port of the cloud machine (SSH, RDP) faces the internet. | No SSH or RDP firewall rule; the machine is changed through its metadata and a reboot, and read through its serial console; the only open port is Tailscale's UDP port. | Firewall listing in the S1 evidence |
-| T22 | S | A wrong enrollment list gives one code to two judges, or two codes to one judge. | The server refuses to start; the error never quotes a code. | `ServerConfigTest` (S1) |
+| T22 | S | A wrong enrollment list gives one code to two judges, or two codes to one judge. | The server refuses to start; the error never quotes a code. (S2: codes are issued by the organizer instead, one per judge id.) | `ServerConfigTest` (S1); `EnrollmentTest` (S2) |
+| T23 | S | An enrollment code is guessed or brute-forced. | Codes from a cryptographic random generator with at least 112 bits (24 characters from a 30-letter alphabet), stored only as SHA-256 fingerprints, single use, with an expiry; failed attempts are limited per client address. | `EnrollmentTest` (S2) |
+| T24 | T | A captured organizer command is replayed (for example "extend the round" sent again). | Each command carries a sequence number that must grow; the last one is in the record. Sending the same last command again returns its first answer and changes nothing. | `OrganizerTest` (S2) |
+| T25 | T | A judge sends several evaluations of the same team in one round under different score ids. | One evaluation per judge, team and round; a second one is refused. | `ScoringTest` (S2) |
+| T26 | I | The record, which anyone may audit, exposes each team's comments to every team. | Comment texts are stored apart from the record; the record keeps their SHA-256 fingerprint, which the judge's signature covers, so marks and fingerprints can be audited without the texts. | `FeedbackStoreTest`, `ScoringTest` (S2) |
+| T27 | T | A comment is changed after it was sent. | The stored text must match the signed fingerprint each time it is read; a mismatch stops the start. | `FeedbackStoreTest` (S2) |
+| T28 | D | Oversized comments fill the disk or memory. | A length limit on every text (comment, both final parts, bonus justification), checked before anything is stored. | `EvaluationRulesTest` (S2) |
+| T29 | T | A peer reviews their own team. | The enrollment code carries the reviewer's team; the server refuses an evaluation of that team (F8). | `ScoringTest` (S2) |
+| T30 | T | A restart during a round gives extra time, alone or with a server date change during the restart. | The round's opening time, length and extensions are in the record; at start the remaining time is computed from them, never longer than the record allows, and the resume is written to the record. | `RoundsTest` (S2) |
 
 ## 4b. Failure rows (slice S1)
 
@@ -67,7 +75,28 @@ What can go wrong at each remote call or message, the effect, and the defence. E
 | Many judges send at the same moment, and the round closes meanwhile | Lost or doubled scores; a score accepted after the close | One lock covers "is the round open" and "record it" | `ScoringTest` concurrency tests |
 | The server's answer never comes (server stalled, network gone) | The judge's app waits forever | Call time limit in the judge's app, then a retry with the same score id | S3 (outbox) |
 | The server restarts (a crash, or a reboot to deploy) | The ranking starts again from zero, a resent score counts twice, and screens ignore the new events because their numbers start again at 1 | At start, totals and known score ids are rebuilt from the record; a resent score gets its first receipt again; events are numbered by record position, so numbers keep growing | `ScoringTest` restart tests (S1) |
-| The server restarts during a round | The round opens again with a new deadline and nonce | Round opening and its deadline written to the record and restored at start | S2 |
+| The server restarts during a round | The round opens again with a new deadline and nonce | Round opening and its deadline written to the record and restored at start | `RoundsTest` (S2) |
+
+## 4c. Failure rows (slice S2)
+
+| Failure | Effect without a defence | Defence | Verified by |
+|---|---|---|---|
+| An organizer command is applied but the answer is lost, and the organizer sends it again | A round extended twice, codes issued twice | The same last command (same sequence number and content) returns its first answer and changes nothing | `OrganizerTest` |
+| A judge's enrollment answer is lost and the judge tries again with the same code and key | The judge is locked out by their own one-time code | The same code with the same key gives the same answer; another key is refused | `EnrollmentTest` |
+| The round closes while a judge fills in the form | The judge thinks the evaluation counts | The server refuses it ("round closed"); the app shows the server's countdown before | `ScoringTest` (refusal); S3 (app warning) |
+| The organizer sends a broken grid | Judges get a form that cannot be filled, or totals are wrong | The grid is checked when the event is created (ids unique, maximums positive, step dividing the maximum) and refused with the exact problem | `GridsTest` |
+| The organizer opens a round while another one is open | Two deadlines at once; scores in the wrong round | One round at a time; the second opening is refused | `RoundsTest` |
+
+## 4d. ASVS 5.0.0 requirements checked in slice S2
+
+Read from the OWASP ASVS repository, `5.0/en` (chapters V2, V6, V8). Level 1 and 2 requirements that apply:
+
+- v5.0.0-2.1.1 and 2.1.3 (validation rules and business limits documented): grid rules and text limits, design section 10.
+- v5.0.0-2.2.1, 2.2.2 and 2.2.3 (positive validation on the server; related fields consistent): `EvaluationRules`.
+- v5.0.0-2.3.1, 2.3.2, 2.3.3 and 2.3.4 (steps in order, limits enforced, all or nothing, locking): enroll before scoring, one evaluation per team, one lock, record written before state changes.
+- v5.0.0-6.3.2 (no default accounts): no organizer exists until the bootstrap code is used.
+- v5.0.0-6.4.1, 6.5.1, 6.5.2, 6.5.3 and 6.6.3 (random one-time codes that expire, stored hashed when under 112 bits, brute force limited): T23.
+- v5.0.0-8.1.1, 8.2.1, 8.2.2 and 8.3.1 (documented roles, function and data access restricted on the server): T15, T29.
 
 ## 5. ASVS 5.0.0 chapters in scope
 
