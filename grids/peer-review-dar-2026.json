@@ -1,0 +1,110 @@
+{
+  "id": "dar-2026-peer-review",
+  "title": "DAR mini project 2026-2027: peer review",
+  "mode": "peer",
+  "criteria": [
+    {
+      "id": "subject",
+      "label": "Choice of subject: originality and added value (interesting, innovative idea: 2 to 3; classic idea: 1)",
+      "labelFr": "Choix du sujet : niveau d'originalité et de valeur ajoutée. Idée intéressante et innovante (fonctionnalités avancées par rapport aux exemples standards vus en cours ou en TP) : 2 à 3 ; idée classique (exemples standards, ou gestion) : 1",
+      "maxTenths": 30,
+      "stepTenths": 5
+    },
+    {
+      "id": "tech-1",
+      "label": "Distributed technologies: the first technology, mastered",
+      "labelFr": "Technologies réparties : maîtrise de deux technologies vues en cours : Socket (TCP/UDP, échange de CC/objets, plusieurs clients), RMI (interfaces distantes, Registry), JNDI (annuaire, lookup), CORBA (IDL, ORB, stubs/skeletons), JMS (Broker, Publisher/Subscriber) (5 + 5)",
+      "maxTenths": 50,
+      "stepTenths": 5
+    },
+    {
+      "id": "tech-2",
+      "label": "Distributed technologies: the second technology, mastered",
+      "labelFr": "Technologies réparties : maîtrise de deux technologies vues en cours : Socket (TCP/UDP, échange de CC/objets, plusieurs clients), RMI (interfaces distantes, Registry), JNDI (annuaire, lookup), CORBA (IDL, ORB, stubs/skeletons), JMS (Broker, Publisher/Subscriber) (5 + 5)",
+      "maxTenths": 50,
+      "stepTenths": 5
+    },
+    {
+      "id": "interface",
+      "label": "Graphical interface that replaces the console (console only: 1)",
+      "labelFr": "Interface graphique : développement d'une interface (JavaFX, Swing, web…) pour remplacer la console ; sans interface graphique (console) : 1",
+      "maxTenths": 30,
+      "stepTenths": 5
+    },
+    {
+      "id": "code",
+      "label": "Code quality and good practices (exception handling, threads, synchronization)",
+      "labelFr": "Développement technique : qualité du code, respect des bonnes pratiques (gestion des exceptions, threads, synchronisation …)",
+      "maxTenths": 20,
+      "stepTenths": 5
+    },
+    {
+      "id": "commits",
+      "label": "Project management: a regular commit history",
+      "labelFr": "Gestion de projet : historique des commit régulier",
+      "maxTenths": 20,
+      "stepTenths": 5
+    },
+    {
+      "id": "readme",
+      "label": "Project management: a clear README.md that explains the project, the technologies, getting started and launching",
+      "labelFr": "Gestion de projet : présence d'un fichier README.md clair expliquant le projet, les technologies utilisées, la prise en main et lancement",
+      "maxTenths": 20,
+      "stepTenths": 5
+    },
+    {
+      "id": "teamwork",
+      "label": "Project management: balanced and traceable teamwork between the two members",
+      "labelFr": "Gestion de projet : travail d'équipe équilibré et traçable entre les deux membres du binôme",
+      "maxTenths": 10,
+      "stepTenths": 5
+    },
+    {
+      "id": "video-demo",
+      "label": "Video: quality and clarity of the presentation, with a demonstration",
+      "labelFr": "Capsule vidéo : qualité et clarté de la présentation avec une démonstration",
+      "maxTenths": 20,
+      "stepTenths": 5
+    },
+    {
+      "id": "video-architecture",
+      "label": "Video: the architecture explained, with the technology choices justified (how they interact, who does what)",
+      "labelFr": "Capsule vidéo : explication de l'architecture avec justification des choix technologiques (leurs interactions entre eux et de la répartition des rôles)",
+      "maxTenths": 20,
+      "stepTenths": 5
+    }
+  ],
+  "bonus": {
+    "maxTenths": 20,
+    "tenthsPerItem": 10,
+    "items": [
+      {
+        "id": "more-technologies",
+        "label": "Excellence: uses more than 2 technologies",
+        "labelFr": "Excellence / Distinction : utilisation de plus de 2 technologies"
+      },
+      {
+        "id": "corba-other-language",
+        "label": "Excellence: CORBA interoperating with a language other than Java",
+        "labelFr": "Excellence / Distinction : implémentation CORBA en mode interopérable avec un langage différent de Java (exemple : C++, Python…)"
+      },
+      {
+        "id": "advanced-features",
+        "label": "Excellence: advanced features (external API, SSL security, Docker deployment)",
+        "labelFr": "Excellence / Distinction : ajout de fonctionnalités avancées (API externe, sécurité SSL, déploiement Docker)"
+      }
+    ]
+  },
+  "system": [
+    {
+      "id": "deadline",
+      "label": "Video: submitted before the deadline (filled in by the organizer, not by reviewers)",
+      "labelFr": "Capsule vidéo : respect de la date limite de dépôt",
+      "maxTenths": 10
+    }
+  ],
+  "rules": {
+    "commentWhenExtreme": true,
+    "finalComment": true
+  }
+}

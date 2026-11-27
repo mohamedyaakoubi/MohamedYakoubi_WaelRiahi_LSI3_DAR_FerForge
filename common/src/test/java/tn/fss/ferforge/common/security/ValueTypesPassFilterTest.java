@@ -13,10 +13,14 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import tn.fss.ferforge.common.dto.BonusItem;
+import tn.fss.ferforge.common.dto.Criterion;
 import tn.fss.ferforge.common.dto.EnrollResult;
+import tn.fss.ferforge.common.dto.Grid;
 import tn.fss.ferforge.common.dto.Receipt;
 import tn.fss.ferforge.common.dto.RoundView;
 import tn.fss.ferforge.common.dto.SignedScore;
+import tn.fss.ferforge.common.dto.SystemItem;
 
 /**
  * Threat model T1, other side of the coin: every value type that crosses RMI must pass the
@@ -24,8 +28,14 @@ import tn.fss.ferforge.common.dto.SignedScore;
  */
 class ValueTypesPassFilterTest {
 
+    static Grid grid() {
+        return new Grid("g", "Grid", Grid.PEER, List.of(new Criterion("a", "A", "A fr", 30, 5), new Criterion("b", "B", "B fr", 20, 5)),
+                List.of(new BonusItem("x", "X", "X fr")), 20, 10, List.of(new SystemItem("deadline", "D", "D fr", 10)), true, true);
+    }
+
     static Stream<Object> valueTypes() {
         return Stream.of(
+                grid(),
                 new RoundView("R1", List.copyOf(List.of("team-A", "team-B")), true, 600_000, "nonce", "key"),
                 new RoundView("R1", List.of("team-A", "team-B", "team-C"), false, 0, "nonce", "key"),
                 new Receipt("s-1", true, "", 3, "abc", 1_000, new byte[64]),

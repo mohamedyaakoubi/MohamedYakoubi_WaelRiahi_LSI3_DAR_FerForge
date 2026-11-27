@@ -1,0 +1,32 @@
+{
+  "id": "hackathon-jury",
+  "title": "Hackathon jury",
+  "mode": "jury",
+  "criteria": [
+    {
+      "id": "innovation",
+      "label": "Innovation: how new and useful the idea is",
+      "labelFr": "Innovation : originalité et utilité de l'idée",
+      "maxTenths": 100,
+      "stepTenths": 5
+    },
+    {
+      "id": "technical",
+      "label": "Technical depth: how well it is built and how much works",
+      "labelFr": "Profondeur technique : qualité de la réalisation et ce qui fonctionne",
+      "maxTenths": 100,
+      "stepTenths": 5
+    },
+    {
+      "id": "pitch",
+      "label": "Pitch: how clearly the team presented it",
+      "labelFr": "Présentation : clarté de la présentation de l'équipe",
+      "maxTenths": 100,
+      "stepTenths": 5
+    }
+  ],
+  "rules": {
+    "commentWhenExtreme": false,
+    "finalComment": false
+  }
+}
