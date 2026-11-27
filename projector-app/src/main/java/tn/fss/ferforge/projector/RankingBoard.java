@@ -4,38 +4,39 @@ import java.util.List;
 import tn.fss.ferforge.messaging.RankingEvent;
 
 /**
- * What the projector shows: the newest ranking by sequence number. Events can arrive late or out
- * of order; an older one is ignored, and a jump in numbers is counted so the screen can say it
- * missed events (catch-up arrives in slice S3).
+ * What the projector shows: the newest ranking by sequence number (design F6, F19). Events can
+ * arrive late or twice; an older one is ignored. Numbers follow the record, where most entries
+ * (codes, enrollments, extensions) publish no ranking, so a jump in numbers is normal; each event
+ * carries the whole ranking, so a skipped one loses nothing.
  */
 public final class RankingBoard {
 
     private long lastSeq;
-    private long missed;
-    private List<RankingEvent.Row> rows = List.of();
+    private RankingEvent latest;
 
     /** Returns true when the event changed the board. */
     public synchronized boolean apply(RankingEvent event) {
         if (event.seq() <= lastSeq) {
             return false;
         }
-        if (lastSeq > 0 && event.seq() > lastSeq + 1) {
-            missed += event.seq() - lastSeq - 1;
-        }
         lastSeq = event.seq();
-        rows = event.rows();
+        latest = event;
         return true;
     }
 
     public synchronized List<RankingEvent.Row> rows() {
-        return rows;
+        return latest == null ? List.of() : latest.rows();
+    }
+
+    public synchronized String roundId() {
+        return latest == null ? "" : latest.roundId();
+    }
+
+    public synchronized int maxTenths() {
+        return latest == null ? 0 : latest.maxTenths();
     }
 
     public synchronized long lastSeq() {
         return lastSeq;
-    }
-
-    public synchronized long missedEvents() {
-        return missed;
     }
 }

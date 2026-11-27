@@ -42,11 +42,11 @@ class TopicRoundTripTest {
         try (var first = new EventSubscriber(url, Topics.RANKING, json -> { received.add(RankingEvent.fromJson(json)); latch.countDown(); });
              var second = new EventSubscriber(url, Topics.RANKING, json -> { received.add(RankingEvent.fromJson(json)); latch.countDown(); });
              var publisher = new EventPublisher(url)) {
-            var event = new RankingEvent(1, "R1", List.of(new RankingEvent.Row("team-A", 75, 1)));
+            var event = new RankingEvent(1, "R1", 300, List.of(new RankingEvent.Row("team-a", "Team A", 75, 1)));
             publisher.publish(Topics.RANKING, event.toJson());
             assertTrue(latch.await(5, TimeUnit.SECONDS), "both subscribers should receive the event");
         }
         assertEquals(2, received.size());
-        assertEquals("team-A", received.get(0).rows().get(0).teamId());
+        assertEquals("team-a", received.get(0).rows().get(0).teamId());
     }
 }

@@ -11,16 +11,16 @@ class RankingEventTest {
 
     @Test
     void anEventSurvivesItsJsonForm() {
-        var event = new RankingEvent(7, "R1", List.of(new RankingEvent.Row("team-A", 160, 2), new RankingEvent.Row("team-B", 70, 1)));
-        var back = RankingEvent.fromJson(event.toJson());
-        assertEquals(event, back);
+        var event = new RankingEvent(7, "R1", 300, List.of(new RankingEvent.Row("team-a", "Team A", 185, 2),
+                new RankingEvent.Row("team-b", "Équipe B", 70, 1)));
+        assertEquals(event, RankingEvent.fromJson(event.toJson()));
     }
 
     @Test
-    void averagesAreComputedFromTotalAndCount() {
-        var row = new RankingEvent.Row("team-A", 160, 2);
-        assertEquals(80, row.averageTenths());
-        assertEquals(0, new RankingEvent.Row("team-C", 0, 0).averageTenths());
+    void theJsonNamesEveryField() {
+        var event = new RankingEvent(3, "R1", 300, List.of(new RankingEvent.Row("team-a", "Team A", 185, 2)));
+        assertEquals("{\"maxTenths\":300,\"roundId\":\"R1\",\"rows\":[{\"averageTenths\":185,\"count\":2,\"name\":\"Team A\","
+                + "\"teamId\":\"team-a\"}],\"seq\":3,\"type\":\"ranking\"}", event.toJson());
     }
 
     @Test
