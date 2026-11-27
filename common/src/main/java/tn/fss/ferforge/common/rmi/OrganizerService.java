@@ -1,0 +1,26 @@
+package tn.fss.ferforge.common.rmi;
+
+import java.rmi.Remote;
+import java.rmi.RemoteException;
+import tn.fss.ferforge.common.dto.CommandResult;
+import tn.fss.ferforge.common.dto.EnrollResult;
+import tn.fss.ferforge.common.dto.SignedCommand;
+
+/**
+ * The organizer's remote interface (design F1, threat model T15), separate from the judges' one.
+ * The organizer binds a key once with the bootstrap code; every later command is signed with it.
+ *
+ * <p>Commands and their arguments: {@code create-event} (eventId, title, teams [{id, name,
+ * onTime}], grid), {@code issue-codes} (judges [{judgeId, ownTeam}], validityHours),
+ * {@code revoke-code} (judgeId), {@code set-on-time} (teamId, onTime), {@code open-round}
+ * (roundId, durationSeconds, optional teams), {@code extend-round} (roundId, extraSeconds,
+ * reason), {@code close-round} (roundId), {@code status} (none).
+ */
+public interface OrganizerService extends Remote {
+
+    String JNDI_NAME = "FerForge.OrganizerService";
+
+    EnrollResult enrollOrganizer(String bootstrapCode, String publicKeyBase64) throws RemoteException;
+
+    CommandResult run(SignedCommand command) throws RemoteException;
+}

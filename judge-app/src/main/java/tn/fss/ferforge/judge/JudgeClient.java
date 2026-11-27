@@ -4,6 +4,7 @@ import java.util.Hashtable;
 import java.util.UUID;
 import javax.naming.Context;
 import javax.naming.InitialContext;
+import tn.fss.ferforge.common.crypto.ClientIdentity;
 import tn.fss.ferforge.common.crypto.Ed25519Keys;
 import tn.fss.ferforge.common.dto.EnrollResult;
 import tn.fss.ferforge.common.dto.Receipt;
@@ -19,15 +20,15 @@ public final class JudgeClient {
     public record SendResult(Receipt receipt, boolean receiptVerified, long roundTripMillis) {}
 
     private final ScoreService service;
-    private final JudgeIdentity identity;
+    private final ClientIdentity identity;
 
-    private JudgeClient(ScoreService service, JudgeIdentity identity) {
+    private JudgeClient(ScoreService service, ClientIdentity identity) {
         this.service = service;
         this.identity = identity;
     }
 
     /** Looks the service up through JNDI over the RMI registry, as in the course's TP5. */
-    public static JudgeClient connect(String host, int registryPort, JudgeIdentity identity) throws Exception {
+    public static JudgeClient connect(String host, int registryPort, ClientIdentity identity) throws Exception {
         Hashtable<String, String> env = new Hashtable<>();
         env.put(Context.INITIAL_CONTEXT_FACTORY, "com.sun.jndi.rmi.registry.RegistryContextFactory");
         env.put(Context.PROVIDER_URL, "rmi://" + host + ":" + registryPort);
@@ -42,7 +43,7 @@ public final class JudgeClient {
     public EnrollResult enroll(String code, String displayName) throws Exception {
         EnrollResult result = service.enroll(code, identity.publicKeyBase64(), displayName);
         if (result.accepted()) {
-            identity.rememberJudgeId(result.judgeId());
+            identity.rememberId(result.judgeId());
         }
         return result;
     }
@@ -52,7 +53,7 @@ public final class JudgeClient {
     }
 
     public SendResult send(String teamId, int tenths) throws Exception {
-        String judgeId = identity.judgeId().orElseThrow(() -> new IllegalStateException("enroll first"));
+        String judgeId = identity.id().orElseThrow(() -> new IllegalStateException("enroll first"));
         RoundView round = service.currentRound();
         SignedScore score = ScorePayload.sign(identity.privateKey(), UUID.randomUUID().toString(), round.roundId(), teamId,
                 judgeId, tenths, round.nonce());

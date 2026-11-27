@@ -17,6 +17,7 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import javafx.util.Duration;
+import tn.fss.ferforge.common.crypto.ClientIdentity;
 import tn.fss.ferforge.common.dto.RoundView;
 import tn.fss.ferforge.common.security.SerialFilters;
 
@@ -42,7 +43,7 @@ public final class JudgeApp extends Application {
         SerialFilters.installJvmFilter();
         Path identityFile = Path.of(System.getProperty("user.home"), ".ferforge",
                 System.getenv().getOrDefault("FERFORGE_JUDGE_PROFILE", "judge") + ".properties");
-        JudgeIdentity identity = JudgeIdentity.loadOrCreate(identityFile);
+        ClientIdentity identity = ClientIdentity.loadOrCreate(identityFile);
 
         Button connect = new Button("Connect");
         Button enroll = new Button("Enroll");
@@ -85,13 +86,13 @@ public final class JudgeApp extends Application {
         stage.show();
     }
 
-    private void showRound(RoundView round, JudgeIdentity identity) {
+    private void showRound(RoundView round, ClientIdentity identity) {
         team.setItems(FXCollections.observableArrayList(round.teams()));
         if (!round.teams().isEmpty()) {
             team.getSelectionModel().selectFirst();
         }
         deadlineNanos = System.nanoTime() + round.remainingMillis() * 1_000_000L;
-        status.setText("Connected to round " + round.roundId() + identity.judgeId().map(id -> " as " + id).orElse(" (enroll first)"));
+        status.setText("Connected to round " + round.roundId() + identity.id().map(id -> " as " + id).orElse(" (enroll first)"));
     }
 
     private void updateCountdown() {

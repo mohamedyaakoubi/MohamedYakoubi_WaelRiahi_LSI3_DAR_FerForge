@@ -10,15 +10,18 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import tn.fss.ferforge.common.dto.BonusItem;
+import tn.fss.ferforge.common.dto.CommandResult;
 import tn.fss.ferforge.common.dto.Criterion;
 import tn.fss.ferforge.common.dto.EnrollResult;
 import tn.fss.ferforge.common.dto.Grid;
 import tn.fss.ferforge.common.dto.Receipt;
 import tn.fss.ferforge.common.dto.RoundView;
+import tn.fss.ferforge.common.dto.SignedCommand;
 import tn.fss.ferforge.common.dto.SignedScore;
 import tn.fss.ferforge.common.dto.SystemItem;
 
@@ -41,7 +44,10 @@ class ValueTypesPassFilterTest {
                 new Receipt("s-1", true, "", 3, "abc", 1_000, new byte[64]),
                 Receipt.rejected("s-1", "round closed"),
                 new EnrollResult(true, "judge-1", ""),
-                new SignedScore("s-1", "R1", "team-A", "judge-1", 75, "nonce", new byte[64]));
+                new SignedScore("s-1", "R1", "team-A", "judge-1", 75, "nonce", new byte[64]),
+                new SignedCommand("status", "{}", 1, new byte[64]),
+                CommandResult.done("2 codes issued", Map.of("judge-1", "CODE-1", "judge-2", "CODE-2")),
+                CommandResult.refused("no event yet"));
     }
 
     @ParameterizedTest
