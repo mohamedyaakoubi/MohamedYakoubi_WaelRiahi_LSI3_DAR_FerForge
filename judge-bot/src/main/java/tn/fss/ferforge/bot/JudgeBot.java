@@ -10,10 +10,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import tn.fss.ferforge.common.crypto.ClientIdentity;
 import tn.fss.ferforge.common.dto.EnrollResult;
 import tn.fss.ferforge.common.security.SerialFilters;
 import tn.fss.ferforge.judge.JudgeClient;
-import tn.fss.ferforge.judge.JudgeIdentity;
 import tn.fss.ferforge.messaging.EventSubscriber;
 import tn.fss.ferforge.messaging.RankingEvent;
 import tn.fss.ferforge.messaging.Topics;
@@ -60,7 +60,7 @@ public final class JudgeBot {
         Map<Long, Long> arrivals = new ConcurrentHashMap<>();
         try (EventSubscriber subscriber = new EventSubscriber("tcp://" + host + ":61616", Topics.RANKING,
                 json -> arrivals.put(RankingEvent.fromJson(json).seq(), System.nanoTime()))) {
-            JudgeClient client = JudgeClient.connect(host, 1099, JudgeIdentity.inMemory());
+            JudgeClient client = JudgeClient.connect(host, 1099, ClientIdentity.inMemory());
             EnrollResult enrolled = client.enroll(code, "judge bot");
             if (!enrolled.accepted()) {
                 System.err.println("Enrollment refused: " + enrolled.reason());
