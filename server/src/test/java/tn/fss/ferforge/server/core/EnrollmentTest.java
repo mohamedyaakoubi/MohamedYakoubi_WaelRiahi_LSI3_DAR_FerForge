@@ -153,4 +153,71 @@ class EnrollmentTest {
         assertTrue(f.engine.submit(f.evaluation(keys, "judge-1", "s-1", "team-a", EngineFixture.middleMarks(),
                 EngineFixture.goodWords())).accepted());
     }
+
+    // ------------------------------------------------------------------ cases mutation testing found untested
+
+    @Test
+    void everyKindOfFailedAttemptCountsTowardTheLimit() {
+        String used = f.issue("judge-1").get("judge-1");
+        assertTrue(enroll(used, Ed25519Keys.generate(), "first").accepted());
+        String expiring = f.command("issue-codes", Map.of("judges", List.of(Map.of("judgeId", "judge-2")), "validityHours", 1))
+                .data().get("judge-2");
+        String fresh = f.issue("judge-3").get("judge-3");
+        f.clock.advanceSeconds(3_601);
+        for (int i = 0; i < 4; i++) { // a wrong organizer code
+            assertEquals("unknown or used code",
+                    f.engine.enrollOrganizer("WRONG-ORGA-" + i, EngineFixture.pub(Ed25519Keys.generate()), "host-a").reason());
+        }
+        for (int i = 0; i < 3; i++) { // a code another key already used
+            assertEquals("unknown or used code", enroll(used, Ed25519Keys.generate(), "host-a").reason());
+        }
+        for (int i = 0; i < 3; i++) { // an expired code
+            assertEquals("code expired", enroll(expiring, Ed25519Keys.generate(), "host-a").reason());
+        }
+        assertEquals("too many failed attempts; wait a minute", enroll(fresh, Ed25519Keys.generate(), "host-a").reason());
+    }
+
+    @Test
+    void aCodeStillWorksAtItsExactExpiryAndNotOneSecondLater() {
+        Map<String, String> codes = f.command("issue-codes", Map.of("judges",
+                List.of(Map.of("judgeId", "judge-1"), Map.of("judgeId", "judge-2")), "validityHours", 1)).data();
+        f.clock.advanceSeconds(3_600);
+        assertTrue(enroll(codes.get("judge-1"), Ed25519Keys.generate(), "a").accepted());
+        f.clock.advanceSeconds(1);
+        assertEquals("code expired", enroll(codes.get("judge-2"), Ed25519Keys.generate(), "a").reason());
+    }
+
+    @Test
+    void aRevokedOrExpiredCodeCanBeReplacedButALiveOneCannot() {
+        f.issue("judge-1");
+        assertTrue(f.command("revoke-code", Map.of("judgeId", "judge-1")).ok());
+        assertTrue(f.command("issue-codes", Map.of("judges", List.of(Map.of("judgeId", "judge-1")))).ok());
+        f.command("issue-codes", Map.of("judges", List.of(Map.of("judgeId", "judge-2")), "validityHours", 1));
+        f.clock.advanceSeconds(3_600);
+        assertEquals("judge judge-2 already has a code or is enrolled",
+                f.command("issue-codes", Map.of("judges", List.of(Map.of("judgeId", "judge-2")))).message());
+        f.clock.advanceSeconds(1);
+        assertTrue(f.command("issue-codes", Map.of("judges", List.of(Map.of("judgeId", "judge-2")))).ok());
+    }
+
+    @Test
+    void failuresAreForgottenOnlyAfterAFullMinute() {
+        String code = f.issue("judge-1").get("judge-1");
+        f.clock.advanceSeconds(5); // the failures happen later than the clock's first reading
+        for (int i = 0; i < Enrollment.MAX_FAILED_PER_MINUTE; i++) {
+            enroll("WRONG-" + i, Ed25519Keys.generate(), "host-a");
+        }
+        f.clock.advanceSeconds(59);
+        assertEquals("too many failed attempts; wait a minute", enroll(code, Ed25519Keys.generate(), "host-a").reason());
+        f.clock.advanceSeconds(1);
+        assertTrue(enroll(code, Ed25519Keys.generate(), "host-a").accepted());
+    }
+
+    @Test
+    void aRevokedCodeStaysRevokedAfterARestart() throws Exception {
+        String code = f.issue("judge-1").get("judge-1");
+        assertTrue(f.command("revoke-code", Map.of("judgeId", "judge-1")).ok());
+        f.restart();
+        assertEquals("unknown or used code", enroll(code, Ed25519Keys.generate(), "a").reason());
+    }
 }

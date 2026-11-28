@@ -114,4 +114,42 @@ class GridsTest {
         assertEquals(20, peer.bonusTenths(2));
         assertEquals(20, peer.bonusTenths(3));
     }
+
+    // ------------------------------------------------------------------ cases mutation testing found untested
+
+    private static Grid accepted(Consumer<Map<String, Object>> change) {
+        Map<String, Object> grid = new LinkedHashMap<>();
+        grid.put("id", "g");
+        grid.put("title", "Title");
+        grid.put("mode", "jury");
+        grid.put("criteria", new ArrayList<>(List.of(criterion("a", 30, 5))));
+        change.accept(grid);
+        return Grids.fromMap(grid);
+    }
+
+    @Test
+    void labelAndPointLimitsAreExact() {
+        assertEquals(Grids.MAX_LABEL, accepted(g -> g.put("title", "t".repeat(Grids.MAX_LABEL))).title().length());
+        assertEquals("grid: grid title must be a text of 1 to 300 characters",
+                refusal(g -> g.put("title", "t".repeat(Grids.MAX_LABEL + 1))));
+        assertEquals(Grids.MAX_POINTS_TENTHS,
+                accepted(g -> g.put("criteria", List.of(criterion("a", Grids.MAX_POINTS_TENTHS, 5)))).criteriaMaxTenths());
+        assertEquals("grid: maximum of a must be a whole number of tenths from 1 to 1000",
+                refusal(g -> g.put("criteria", List.of(criterion("a", Grids.MAX_POINTS_TENTHS + 1, 1)))));
+    }
+
+    @Test
+    void everyItemOfAListMustBeAnObject() {
+        assertEquals("grid: criteria must be a list of objects",
+                refusal(g -> g.put("criteria", List.of(criterion("a", 10, 5), "b"))));
+    }
+
+    @Test
+    void lookupsFindOnlyWhatTheGridHas() throws Exception {
+        Grid peer = read("peer-review-dar-2026.json");
+        assertEquals("tech-1", peer.criterion("tech-1").orElseThrow().id());
+        assertTrue(peer.criterion("nothing").isEmpty());
+        assertTrue(peer.hasBonusItem("more-technologies"));
+        assertFalse(peer.hasBonusItem("nothing"));
+    }
 }

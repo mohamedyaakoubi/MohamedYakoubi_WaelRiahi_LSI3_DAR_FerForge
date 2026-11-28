@@ -81,4 +81,14 @@ class ScoringRestartTest {
         assertEquals("the words of score s-1 do not match their fingerprint",
                 assertThrows(IllegalStateException.class, f::start).getMessage());
     }
+
+    // ------------------------------------------------------------------ cases mutation testing found untested
+
+    @Test
+    void missingWordsStopTheStart() throws Exception {
+        f.engine.submit(eval("s-1", "team-a"));
+        f.close();
+        Files.writeString(dir.resolve("feedback.jsonl"), "", StandardCharsets.UTF_8); // the record still points to them
+        assertEquals("the words of score s-1 are missing", assertThrows(IllegalStateException.class, f::start).getMessage());
+    }
 }

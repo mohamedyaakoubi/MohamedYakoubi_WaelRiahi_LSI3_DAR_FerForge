@@ -96,4 +96,13 @@ class ScorePayloadTest {
         assertEquals(ScorePayload.feedbackHash(new Feedback(oneOrder, "w", "i", Map.of())),
                 ScorePayload.feedbackHash(new Feedback(otherOrder, "w", "i", Map.of())));
     }
+
+    // ------------------------------------------------------------------ cases mutation testing found untested
+
+    @Test
+    void theTickedBoxesAreKeptInTheClearAndSorted() {
+        Feedback words = new Feedback(Map.of(), "Works.", "Improve.", Map.of("b-box", "Why b.", "a-box", "Why a."));
+        assertEquals(List.of("a-box", "b-box"), ScorePayload.bonusIds(words));
+        assertEquals(List.of(), ScorePayload.bonusIds(Feedback.none()));
+    }
 }
