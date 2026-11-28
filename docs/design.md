@@ -100,6 +100,20 @@ RMI, JMS, CORBA and UDP ports are reachable only inside the cloud machine's cont
 | TCP socket | Link between the score server and the CORBA bridge | A simple line protocol between the Java 25 and Java 8 processes |
 | CORBA | Calls from Java to the Python analysis service | The course technology made for programs in different languages, with an IDL contract |
 
+### 3.4 Who uses what
+
+Two groups of people. The few who **run** an event install an app and join the private network; **everyone else** uses a browser and installs nothing.
+
+| Person | Uses | Reaches the cloud machine through | Installs |
+|---|---|---|---|
+| Organizer (for peer review: the teacher) | organizer tool, then the organizer console | private network, RMI | Java app and Tailscale |
+| Judge (a jury member scoring teams) | judge app | private network, RMI | Java app and Tailscale |
+| Room screen (the projector in the room) | projector app | private network, JMS | Java app and Tailscale |
+| Peer (a student reviewing another team) | peer-review form on the public page | the public page, HTTPS | nothing |
+| Viewer (audience, teams, the teacher watching) | live ranking and audit status on the public page | the public page, HTTPS | nothing |
+
+The desktop side exists because the course's technologies (RMI, JMS, CORBA, sockets) are spoken by Java programs; the RMI and JMS ports stay on the private network. The web side exists for people who should install nothing; its only door is the web gateway.
+
 ## 4. Record and integrity
 
 - Each accepted score or round event becomes one record: sequence number, type, payload, the fingerprint (SHA-256) of the previous record, the server's receive time, the judge's signature for scores, and the record's own fingerprint. Fingerprints are computed over a canonical JSON form (keys sorted, no spaces, UTF-8).
@@ -107,6 +121,9 @@ RMI, JMS, CORBA and UDP ports are reachable only inside the cloud machine's cont
 - Judges sign with Ed25519 keys created on their own laptops; the server only stores public keys, so it cannot sign in a judge's name.
 - Every few seconds and at each round opening and closing, the anchor worker publishes the latest fingerprint to a Hedera Consensus Service topic created without an admin key (nobody can change or delete it). Only fingerprints are published, never scores or names.
 - The audit tool recomputes every fingerprint, checks every signature against the enrolled public keys, and checks that the published anchors match the record at their positions.
+- The words of an evaluation (comments, the two parts of the final comment, bonus reasons) are kept in a separate store. The record holds their SHA-256 fingerprint, and the judge's signature covers it, so anyone can audit the marks and fingerprints without reading the words; the words go only to the team they are about (ADR 0012).
+- Judge ids are pseudonyms chosen by the organizer; names never reach the server, so the record cannot reveal who reviewed whom.
+- At start, the whole state (organizer, event, codes, judges, rounds, evaluations) is rebuilt from the record. A round that was open resumes for the time the record still allows, with the same nonce; the resume is itself a record.
 
 ## 5. Time
 
@@ -116,7 +133,7 @@ RMI, JMS, CORBA and UDP ports are reachable only inside the cloud machine's cont
 
 ## 6. Interfaces (first version, completed slice by slice)
 
-- RMI: `ScoreService` (enroll, current round, submit a signed score) and `OrganizerService` (events, rounds, enrollment codes), exported on fixed ports with TLS socket factories and registered under JNDI names.
+- RMI: `ScoreService` (enroll, current round, submit a signed evaluation) and `OrganizerService` (bind the organizer's key once, then signed commands: create-event, issue-codes, revoke-code, set-on-time, open-round, extend-round, close-round, status), exported on fixed ports with TLS socket factories and registered under JNDI names.
 - JMS topics: ranking, rounds, presence, audit head; JSON text messages only.
 - UDP heartbeat: judge id, sequence number, monotonic milliseconds, HMAC.
 - TCP bridge protocol: one JSON request and one JSON answer per line.
@@ -158,3 +175,5 @@ For the course's peer evaluation, reviewers grade other teams with the course's 
 - a final comment is required, in two parts, "What works" and "What to improve", each at least one full sentence; the AI may point out a vague or rude comment, never block or rewrite it;
 - reviewers are anonymous to the team they review and visible to the teacher;
 - labels are in English, with the grid's original French wording shown under each criterion.
+
+How the server applies it (slice S2): the grid is the file `grids/peer-review-dar-2026.json`; each reviewer evaluates each team at most once per round and never their own team (F8); the deadline point is set per team by the organizer; each ticked bonus box counts 1 point, at most 2, our reading of a grid that gives the excellence bonus 2 points for three items; "one full sentence" is measured as at least 4 words and 20 characters, and a required comment as at least 3 words and 10 characters. The form lives on the public page (slice S9); the server checks every rule again, whatever the form checked.

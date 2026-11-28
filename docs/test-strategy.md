@@ -44,12 +44,16 @@ Left out, on purpose:
 
 | What | Why | What covers it instead |
 |---|---|---|
-| `FerForgeServer` (the server's wiring class) | It only starts the broker, the registry and JNDI. It installs the JVM-wide deserialization filter and opens network ports, which PIT's worker process cannot host (PIT talks to its worker through Java serialization). Its rules were moved into classes PIT does mutate (`ServerKeys`, `ServerConfig`, `Scoring`, `Journal`). | `WalkingSkeletonTest`, in every normal build |
+| `FerForgeServer` (the server's wiring class) | It only starts the broker, the registry and JNDI. It installs the JVM-wide deserialization filter and opens network ports, which PIT's worker process cannot host (PIT talks to its worker through Java serialization). Its rules live in classes PIT does mutate (`ServerKeys`, `ServerConfig`, the engine's parts, `Journal`, `FeedbackStore`). | `WalkingSkeletonTest`, in every normal build |
 | `WalkingSkeletonTest` as a PIT test | Same reason: it needs the JVM-wide filter. | It runs in every normal build |
-| The two desktop apps | JavaFX screens; their logic (`JudgeClient`, `RankingBoard`) has unit tests. | Unit tests, and the two-machine run of each slice |
+| The desktop apps and the command-line tools | JavaFX screens and small clients; their logic has unit tests (`EvaluationForm`, `RankingBoard`, `OrganizerClient`, `OrganizerCli`, `EventFile`, `BotEvaluation`). | Unit tests, and the two-machine run of each slice |
 
 Mutants that survive on purpose, because no test can see them:
 
 | Mutant | Why it survives |
 |---|---|
 | `Journal.append`: the call to `FileChannel.force` removed | `force` only matters if the machine loses power between the write and the disk flush. A test cannot cut the power; the call stays because a receipt must never name a record that a power cut could erase. |
+| `FeedbackStore.append`: the call to `FileChannel.force` removed | Same reason: the words of an evaluation must be on disk before the record entry that points to them (ADR 0012). |
+| `EventState.finishReplay`: the call to `Round.close` removed for a round the record shows closed | The round is rebuilt with no time left, so it is already closed; the call only says so plainly. `RoundsTest` checks that a closed round stays closed after a restart. |
+| `Jms.factory`: the call to `setTrustAllPackages(false)` removed | ActiveMQ already trusts no package by default; the call keeps that choice visible and safe from a changed default. |
+| `SerialFilters.installJvmFilter`: the call to `install` (no test reaches it under PIT) | It sets the filter for the whole JVM, once, which PIT's worker cannot host. Every program calls it at start (the server, both apps, the bot and the organizer tool); the decision it makes lives in `install`, which has its own tests. |
