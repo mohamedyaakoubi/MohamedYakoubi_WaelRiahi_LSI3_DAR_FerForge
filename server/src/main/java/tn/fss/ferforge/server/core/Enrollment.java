@@ -24,6 +24,7 @@ final class Enrollment {
     private record IssuedCode(String judgeId, String ownTeam, long expiresAtMillis, boolean revoked, String usedByKey) {}
 
     static final int MAX_FAILED_PER_MINUTE = 10;
+    static final int MAX_TRACKED_ADDRESSES = 10_000;
     private static final long MINUTE_NANOS = 60_000_000_000L;
 
     private final RecordWriter record;
@@ -156,11 +157,26 @@ final class Enrollment {
         return recent.size() >= MAX_FAILED_PER_MINUTE;
     }
 
+    /**
+     * The table of failed attempts is bounded (threat model T23). When it is full, addresses with no
+     * failure in the last minute go first, so a flood of stale addresses never lifts a live block;
+     * only a flood of that many live addresses empties it, and guessing stays hopeless anyway
+     * (a code has about 118 random bits).
+     */
     private void recordFailure(String host) {
-        if (failures.size() > 10_000) {
-            failures.clear(); // a flood of addresses: forget old ones rather than grow without end
+        if (failures.size() >= MAX_TRACKED_ADDRESSES && !failures.containsKey(host)) {
+            long now = clock.monotonicNanos();
+            failures.values().removeIf(times -> times.isEmpty() || now - times.peekLast() >= MINUTE_NANOS);
+            if (failures.size() >= MAX_TRACKED_ADDRESSES) {
+                failures.clear();
+            }
         }
         failures.computeIfAbsent(host, h -> new ArrayDeque<>()).addLast(clock.monotonicNanos());
+    }
+
+    /** How many addresses the table of failed attempts holds (for tests). */
+    int trackedAddresses() {
+        return failures.size();
     }
 
     private static boolean validKey(String publicKey) {
