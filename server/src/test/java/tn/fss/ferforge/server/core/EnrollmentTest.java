@@ -220,4 +220,32 @@ class EnrollmentTest {
         f.restart();
         assertEquals("unknown or used code", enroll(code, Ed25519Keys.generate(), "a").reason());
     }
+
+    // ------------------------------------------------------------------ a full table of failed attempts
+
+    @Test
+    void aFloodOfStaleAddressesDoesNotLiftALiveBlock() {
+        String code = f.issue("judge-1").get("judge-1");
+        for (int i = 0; i < Enrollment.MAX_TRACKED_ADDRESSES - 1; i++) {
+            f.engine.enrollJudge("WRONG", "x", "stale-" + i);
+        }
+        f.clock.advanceSeconds(60); // exactly a minute: these addresses no longer count
+        for (int i = 0; i < Enrollment.MAX_FAILED_PER_MINUTE; i++) {
+            enroll("WRONG-" + i, Ed25519Keys.generate(), "attacker"); // the table is now full
+        }
+        f.engine.enrollJudge("WRONG", "x", "newcomer-1"); // makes room by dropping the stale addresses only
+        f.engine.enrollJudge("WRONG", "x", "newcomer-2");
+        assertEquals("too many failed attempts; wait a minute", enroll(code, Ed25519Keys.generate(), "attacker").reason());
+    }
+
+    @Test
+    void theTableOfFailedAttemptsIsEmptiedOnlyWhenEveryAddressInItIsLive() {
+        Enrollment enrollment = new Enrollment(new RecordWriter(f.journal, f.clock), f.clock, Codes.hash("UNUSED-CODE"));
+        for (int i = 0; i < Enrollment.MAX_TRACKED_ADDRESSES; i++) {
+            enrollment.enrollJudge("WRONG", "x", "live-" + i);
+        }
+        assertEquals(Enrollment.MAX_TRACKED_ADDRESSES, enrollment.trackedAddresses());
+        enrollment.enrollJudge("WRONG", "x", "one-more");
+        assertEquals(1, enrollment.trackedAddresses()); // memory wins: the table starts again with the newcomer
+    }
 }
