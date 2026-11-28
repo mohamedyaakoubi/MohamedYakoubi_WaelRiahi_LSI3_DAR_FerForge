@@ -1,89 +1,61 @@
 package tn.fss.ferforge.server.core;
 
 import java.security.PrivateKey;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
-import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Consumer;
+import java.util.Set;
 import java.util.regex.Pattern;
 import tn.fss.ferforge.common.crypto.Ed25519Keys;
+import tn.fss.ferforge.common.dto.Feedback;
 import tn.fss.ferforge.common.dto.Receipt;
 import tn.fss.ferforge.common.dto.SignedScore;
+import tn.fss.ferforge.common.grid.Grids;
 import tn.fss.ferforge.common.score.ScorePayload;
-import tn.fss.ferforge.messaging.RankingEvent;
 
 /**
- * Accepts or refuses signed scores (design F4, F5, F10). {@link #submit} is synchronized: checking
- * "is the round still open?" and recording the score happen as one step, so no score is accepted
- * after the close and none is counted twice, whatever the number of judges sending at once.
+ * Accepts or refuses signed evaluations (design F3 to F5, F8, F10; threat model T2, T6, T13, T25,
+ * T26, T29). Checks in order: shape, a resent id, the round, the team, the judge, the signature,
+ * a conflict of interest, one evaluation per judge and team. The words go to
+ * the feedback store, the record keeps only their fingerprint. Not thread-safe on its own: the
+ * engine's lock guards it.
  */
-public final class Scoring {
+final class Scoring {
 
-    /** Highest mark, in tenths: 10 points. The grading grid replaces this in slice S2. */
-    public static final int MAX_TENTHS = 100;
-
-    /** Longest id, name or nonce accepted in a score; anything longer is refused before any lookup. */
-    public static final int MAX_FIELD_LENGTH = 64;
-
-    /** Score ids are short and plain (the judge app sends a UUID), so they cannot bloat the record. */
+    static final int MAX_FIELD_LENGTH = 64;
+    static final int MAX_MARKS = 64;
     private static final Pattern SCORE_ID = Pattern.compile("[A-Za-z0-9_-]{1," + MAX_FIELD_LENGTH + "}");
-
-    /** An Ed25519 signature is always 64 bytes. */
     private static final int SIGNATURE_BYTES = 64;
 
-    private final Round round;
-    private final JudgeRegistry judges;
-    private final Journal journal;
+    private final RecordWriter record;
+    private final FeedbackStore feedback;
     private final Clock clock;
     private final PrivateKey serverKey;
-    private final Consumer<RankingEvent> publisher;
+    private final EventState state;
+    private final Enrollment enrollment;
+    private final Ranking ranking;
 
+    private final Map<String, Map<String, long[]>> totals = new HashMap<>(); // round -> team -> {sum, count}
+    private final Set<String> evaluated = new HashSet<>(); // "round|judge|team"
     private final Map<String, Receipt> receiptsById = new HashMap<>();
     private final Map<String, SignedScore> scoresById = new HashMap<>();
-    private final Map<String, long[]> totals = new LinkedHashMap<>(); // teamId -> {totalTenths, count}
 
-    public Scoring(Round round, JudgeRegistry judges, Journal journal, Clock clock, PrivateKey serverKey,
-                   Consumer<RankingEvent> publisher) {
-        this.round = round;
-        this.judges = judges;
-        this.journal = journal;
+    Scoring(RecordWriter record, FeedbackStore feedback, Clock clock, PrivateKey serverKey, EventState state,
+            Enrollment enrollment, Ranking ranking) {
+        this.record = record;
+        this.feedback = feedback;
         this.clock = clock;
         this.serverKey = serverKey;
-        this.publisher = publisher;
-        for (String team : round.teams()) {
-            totals.put(team, new long[2]);
-        }
-        replay(journal.entries());
+        this.state = state;
+        this.enrollment = enrollment;
+        this.ranking = ranking;
     }
 
-    /**
-     * Rebuilds the totals and the known score ids from the record, so a restart neither forgets
-     * the ranking nor counts a resent score twice (threat model T6). The record is the only source
-     * of truth. Ed25519 signatures are deterministic, so a rebuilt receipt is the receipt the judge
-     * got the first time.
-     */
-    private void replay(List<Journal.Entry> entries) {
-        for (Journal.Entry entry : entries) {
-            if (!"score".equals(entry.type())) {
-                continue;
-            }
-            SignedScore score = scoreOf(entry.payload());
-            receiptsById.put(score.scoreId(), receiptFor(score.scoreId(), entry, entry.serverMillis()));
-            scoresById.put(score.scoreId(), score);
-            long[] team = totals.get(score.teamId());
-            if (team != null && round.id().equals(score.roundId())) {
-                team[0] += score.tenths();
-                team[1] += 1;
-            }
-        }
-    }
-
-    public synchronized Receipt submit(SignedScore score) {
+    Receipt submit(SignedScore score) {
         if (malformed(score)) {
             // the id is not echoed back: it may be the oversized or odd text that was refused
             return Receipt.rejected("", "malformed score");
@@ -99,31 +71,33 @@ public final class Scoring {
             return Receipt.rejected(score.scoreId(), refusal.get());
         }
         long now = clock.wallMillis();
-        Journal.Entry entry = journal.append("score", payloadOf(score), now);
-        long[] team = totals.get(score.teamId());
-        team[0] += score.tenths();
-        team[1] += 1;
-        Receipt receipt = receiptFor(score.scoreId(), entry, now);
-        receiptsById.put(score.scoreId(), receipt);
-        scoresById.put(score.scoreId(), score);
-        // numbered by the record, so the numbers keep growing after a restart and screens never stall
-        publish(new RankingEvent(entry.position() + 1, round.id(), MAX_TENTHS, rankingRows()));
+        feedback.append(score.scoreId(), score.feedback()); // the words first: a record never points to missing words
+        Journal.Entry entry = record.append("score", publicPart(score));
+        Receipt receipt = apply(score, entry, now);
+        ranking.publish(entry.position(), totalsOf(score.roundId()));
         return receipt;
     }
 
-    private Receipt receiptFor(String scoreId, Journal.Entry entry, long serverMillis) {
-        byte[] signature = Ed25519Keys.sign(serverKey, Receipt.signedBytes(scoreId, entry.position(), entry.hash()));
-        return new Receipt(scoreId, true, "", entry.position(), entry.hash(), serverMillis, signature);
+    Map<String, long[]> totalsOf(String roundId) {
+        return totals.getOrDefault(roundId, Map.of());
     }
 
-    /**
-     * A score arrives from the network: a field may be missing (RMI delivers nulls), oversized or of
-     * the wrong shape. Such a score is refused before it reaches any lookup or the record (T13).
-     */
+    long evaluationsIn(String roundId) {
+        return evaluated.stream().filter(key -> key.startsWith(roundId + "|")).count();
+    }
+
+    /** Fields missing, oversized or of the wrong shape are refused before any lookup (threat model T13, T28). */
     private static boolean malformed(SignedScore s) {
-        return s == null || s.scoreId() == null || !SCORE_ID.matcher(s.scoreId()).matches()
+        if (s == null || s.scoreId() == null || !SCORE_ID.matcher(s.scoreId()).matches()
                 || tooLong(s.roundId()) || tooLong(s.teamId()) || tooLong(s.judgeId()) || tooLong(s.nonce())
-                || s.signature() == null || s.signature().length != SIGNATURE_BYTES;
+                || s.signature() == null || s.signature().length != SIGNATURE_BYTES
+                || s.marks() == null || s.marks().size() > MAX_MARKS || s.feedback() == null) {
+            return true;
+        }
+        Feedback f = s.feedback();
+        return f.comments() == null || f.comments().size() > MAX_MARKS || f.works() == null || f.improve() == null
+                || f.bonus() == null || f.bonus().size() > MAX_MARKS
+                || s.marks().keySet().stream().anyMatch(k -> !Grids.ID.matcher(k).matches());
     }
 
     private static boolean tooLong(String text) {
@@ -131,6 +105,10 @@ public final class Scoring {
     }
 
     private Optional<String> check(SignedScore score) {
+        Round round = state.round();
+        if (state.event() == null || round == null) {
+            return Optional.of("no round open");
+        }
         if (!round.isOpen(clock)) {
             return Optional.of("round closed");
         }
@@ -143,49 +121,63 @@ public final class Scoring {
         if (!round.teams().contains(score.teamId())) {
             return Optional.of("unknown team");
         }
-        if (score.tenths() < 0 || score.tenths() > MAX_TENTHS) {
-            return Optional.of("mark out of range");
-        }
-        Optional<String> key = judges.publicKeyOf(score.judgeId());
-        if (key.isEmpty()) {
+        Optional<Enrollment.Judge> judge = enrollment.judge(score.judgeId());
+        if (judge.isEmpty()) {
             return Optional.of("unknown judge");
         }
-        if (!ScorePayload.verify(score, key.get())) {
+        if (!ScorePayload.verify(score, judge.get().publicKey())) {
             return Optional.of("bad signature");
+        }
+        if (score.teamId().equals(judge.get().ownTeam())) {
+            return Optional.of("conflict of interest: a judge never evaluates their own team");
+        }
+        if (evaluated.contains(round.id() + "|" + score.judgeId() + "|" + score.teamId())) {
+            return Optional.of("this judge already evaluated this team in this round");
         }
         return Optional.empty();
     }
 
-    private void publish(RankingEvent event) {
-        try {
-            publisher.accept(event);
-        } catch (RuntimeException e) {
-            // the score is already recorded; the next event carries the full ranking again
-        }
+    private static Map<String, Object> publicPart(SignedScore s) {
+        return Map.of("scoreId", s.scoreId(), "roundId", s.roundId(), "teamId", s.teamId(), "judgeId", s.judgeId(),
+                "marks", s.marks(), "bonus", ScorePayload.bonusIds(s.feedback()),
+                "feedbackHash", ScorePayload.feedbackHash(s.feedback()), "nonce", s.nonce(),
+                "signature", Base64.getEncoder().encodeToString(s.signature()));
     }
 
-    private List<RankingEvent.Row> rankingRows() {
-        List<RankingEvent.Row> rows = new ArrayList<>();
-        totals.forEach((team, t) -> rows.add(new RankingEvent.Row(team, team, (int) Math.round((double) t[0] / t[1]), (int) t[1])));
-        rows.sort(Comparator.comparingLong(RankingEvent.Row::averageTenths).reversed()
-                .thenComparing(RankingEvent.Row::teamId));
-        return rows;
+    private Receipt apply(SignedScore score, Journal.Entry entry, long serverMillis) {
+        long[] team = totals.computeIfAbsent(score.roundId(), r -> new LinkedHashMap<>())
+                .computeIfAbsent(score.teamId(), t -> new long[2]);
+        team[0] += score.marksTotalTenths() + state.event().grid().bonusTenths(score.feedback().bonus().size());
+        team[1] += 1;
+        evaluated.add(score.roundId() + "|" + score.judgeId() + "|" + score.teamId());
+        byte[] signature = Ed25519Keys.sign(serverKey, Receipt.signedBytes(score.scoreId(), entry.position(), entry.hash()));
+        Receipt receipt = new Receipt(score.scoreId(), true, "", entry.position(), entry.hash(), serverMillis, signature);
+        receiptsById.put(score.scoreId(), receipt);
+        scoresById.put(score.scoreId(), score);
+        return receipt;
     }
 
     private static boolean sameContent(SignedScore a, SignedScore b) {
         return a.roundId().equals(b.roundId()) && a.teamId().equals(b.teamId()) && a.judgeId().equals(b.judgeId())
-                && a.tenths() == b.tenths() && a.nonce().equals(b.nonce())
-                && java.util.Arrays.equals(a.signature(), b.signature());
+                && a.marks().equals(b.marks()) && a.nonce().equals(b.nonce())
+                && ScorePayload.feedbackHash(a.feedback()).equals(ScorePayload.feedbackHash(b.feedback()))
+                && Arrays.equals(a.signature(), b.signature());
     }
 
-    private static SignedScore scoreOf(Map<String, Object> p) {
-        return new SignedScore((String) p.get("scoreId"), (String) p.get("roundId"), (String) p.get("teamId"),
-                (String) p.get("judgeId"), ((Number) p.get("tenths")).intValue(), (String) p.get("nonce"),
+    /** Rebuilds one accepted evaluation from the record and its words; a missing or changed text stops the start (T27). */
+    @SuppressWarnings("unchecked")
+    void replay(Map<String, Object> p, Journal.Entry e) {
+        String scoreId = (String) p.get("scoreId");
+        Feedback words = feedback.get(scoreId).orElseThrow(
+                () -> new IllegalStateException("the words of score " + scoreId + " are missing"));
+        if (!ScorePayload.feedbackHash(words).equals(p.get("feedbackHash"))) {
+            throw new IllegalStateException("the words of score " + scoreId + " do not match the record");
+        }
+        Map<String, Integer> marks = new HashMap<>();
+        ((Map<String, Object>) p.get("marks")).forEach((k, v) -> marks.put(k, ((Number) v).intValue()));
+        SignedScore score = new SignedScore(scoreId, (String) p.get("roundId"), (String) p.get("teamId"),
+                (String) p.get("judgeId"), marks, words, (String) p.get("nonce"),
                 Base64.getDecoder().decode((String) p.get("signature")));
-    }
-
-    private static Map<String, Object> payloadOf(SignedScore s) {
-        return Map.of("scoreId", s.scoreId(), "roundId", s.roundId(), "teamId", s.teamId(), "judgeId", s.judgeId(),
-                "tenths", s.tenths(), "nonce", s.nonce(), "signature", Base64.getEncoder().encodeToString(s.signature()));
+        apply(score, e, e.serverMillis());
     }
 }

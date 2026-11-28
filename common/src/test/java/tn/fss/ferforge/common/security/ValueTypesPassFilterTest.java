@@ -18,12 +18,14 @@ import tn.fss.ferforge.common.dto.BonusItem;
 import tn.fss.ferforge.common.dto.CommandResult;
 import tn.fss.ferforge.common.dto.Criterion;
 import tn.fss.ferforge.common.dto.EnrollResult;
+import tn.fss.ferforge.common.dto.Feedback;
 import tn.fss.ferforge.common.dto.Grid;
 import tn.fss.ferforge.common.dto.Receipt;
 import tn.fss.ferforge.common.dto.RoundView;
 import tn.fss.ferforge.common.dto.SignedCommand;
 import tn.fss.ferforge.common.dto.SignedScore;
 import tn.fss.ferforge.common.dto.SystemItem;
+import tn.fss.ferforge.common.dto.TeamView;
 
 /**
  * Threat model T1, other side of the coin: every value type that crosses RMI must pass the
@@ -39,12 +41,16 @@ class ValueTypesPassFilterTest {
     static Stream<Object> valueTypes() {
         return Stream.of(
                 grid(),
-                new RoundView("R1", List.copyOf(List.of("team-A", "team-B")), true, 600_000, "nonce", "key"),
-                new RoundView("R1", List.of("team-A", "team-B", "team-C"), false, 0, "nonce", "key"),
+                new RoundView("R1", List.of(new TeamView("team-A", "Team A"), new TeamView("team-B", "Team B")), true,
+                        600_000, "nonce", "key", grid()),
+                new RoundView("R1", List.of(new TeamView("team-A", "Team A")), false, 0, "nonce", "key", grid()),
+                RoundView.none("key"),
                 new Receipt("s-1", true, "", 3, "abc", 1_000, new byte[64]),
                 Receipt.rejected("s-1", "round closed"),
                 new EnrollResult(true, "judge-1", ""),
-                new SignedScore("s-1", "R1", "team-A", "judge-1", 75, "nonce", new byte[64]),
+                new SignedScore("s-1", "R1", "team-A", "judge-1", Map.of("a", 25, "b", 10),
+                        new Feedback(Map.of("b", "Too short."), "Works.", "Improve.", Map.of("x", "Because.")), "nonce", new byte[64]),
+                new SignedScore("s-2", "R1", "team-A", "judge-1", Map.of("a", 25), Feedback.none(), "nonce", new byte[64]),
                 new SignedCommand("status", "{}", 1, new byte[64]),
                 CommandResult.done("2 codes issued", Map.of("judge-1", "CODE-1", "judge-2", "CODE-2")),
                 CommandResult.refused("no event yet"));

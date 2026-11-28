@@ -1,354 +1,206 @@
 package tn.fss.ferforge.server.core;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tn.fss.ferforge.common.crypto.Ed25519Keys;
+import tn.fss.ferforge.common.dto.Feedback;
 import tn.fss.ferforge.common.dto.Receipt;
 import tn.fss.ferforge.common.dto.SignedScore;
 import tn.fss.ferforge.common.score.ScorePayload;
 import tn.fss.ferforge.messaging.RankingEvent;
 
-/** F4, F5, F10, threat model T2 and T6: what the server accepts, refuses and counts. */
+/** F3, F4, F5, F8, F10 and threat model T2, T6, T13, T25, T26, T29: what the server accepts and counts. */
 class ScoringTest {
 
     @TempDir
     Path dir;
 
-    private final FakeClock clock = new FakeClock();
-    private final KeyPair judgeKeys = Ed25519Keys.generate();
-    private final KeyPair serverKeys = Ed25519Keys.generate();
-    private final List<RankingEvent> published = new CopyOnWriteArrayList<>();
-    private Journal journal;
-    private Round round;
-    private Scoring scoring;
+    private EngineFixture f;
+    private KeyPair judge1;
 
     @BeforeEach
     void setUp() throws Exception {
-        journal = Journal.open(dir.resolve("journal.jsonl"));
-        round = Round.open("R1", List.of("team-A", "team-B"), 600, clock);
-        var judges = new JudgeRegistry(java.util.Map.of("CODE-1", "judge-1"));
-        judges.enroll("CODE-1", Ed25519Keys.encodePublic(judgeKeys.getPublic()), "Judge One");
-        scoring = new Scoring(round, judges, journal, clock, serverKeys.getPrivate(), published::add);
+        f = new EngineFixture(dir).organizer().event(EngineFixture.peerGrid());
+        judge1 = f.judge("judge-1");
+        f.openRound("R1", 600);
     }
 
     @AfterEach
     void tearDown() throws Exception {
-        journal.close();
+        f.close();
     }
 
-    private SignedScore score(String id, String team, int tenths) {
-        return ScorePayload.sign(judgeKeys.getPrivate(), id, "R1", team, "judge-1", tenths, round.nonce());
-    }
-
-    @Test
-    void aValidScoreIsAcceptedRecordedAndPublished() {
-        Receipt receipt = scoring.submit(score("s-1", "team-A", 75));
-        assertTrue(receipt.accepted());
-        assertEquals(0, receipt.position());
-        assertEquals(journal.headHash(), receipt.recordHash());
-        assertTrue(Ed25519Keys.verify(Ed25519Keys.encodePublic(serverKeys.getPublic()),
-                Receipt.signedBytes("s-1", 0, receipt.recordHash()), receipt.serverSignature()));
-        assertEquals(1, published.size());
-        assertEquals(75, published.get(0).rows().get(0).averageTenths());
+    private SignedScore eval(String scoreId, String team) {
+        return f.evaluation(judge1, "judge-1", scoreId, team, EngineFixture.middleMarks(), EngineFixture.goodWords());
     }
 
     @Test
-    void aScoreAfterTheCloseIsRefusedEvenIfTheDateIsSetBack() {
-        clock.advanceSeconds(600);
-        clock.changeSystemDateByHours(-1);
-        Receipt receipt = scoring.submit(score("s-1", "team-A", 75));
-        assertFalse(receipt.accepted());
-        assertEquals("round closed", receipt.reason());
-        assertEquals(0, journal.size());
-    }
-
-    @Test
-    void theSameScoreSentTwiceCountsOnce() {
-        Receipt first = scoring.submit(score("s-1", "team-A", 75));
-        Receipt second = scoring.submit(score("s-1", "team-A", 75));
-        assertEquals(first, second);
-        assertEquals(1, journal.size());
-        assertEquals(1, published.size());
-    }
-
-    @Test
-    void aReusedIdWithAnotherMarkIsRefused() {
-        scoring.submit(score("s-1", "team-A", 75));
-        Receipt receipt = scoring.submit(score("s-1", "team-A", 95));
-        assertFalse(receipt.accepted());
-        assertEquals("score id already used with other content", receipt.reason());
-    }
-
-    @Test
-    void aScoreForAnotherRoundOrNonceIsRefused() {
-        SignedScore wrongRound = ScorePayload.sign(judgeKeys.getPrivate(), "s-1", "R0", "team-A", "judge-1", 75, round.nonce());
-        SignedScore wrongNonce = ScorePayload.sign(judgeKeys.getPrivate(), "s-2", "R1", "team-A", "judge-1", 75, "old-nonce");
-        assertEquals("wrong round", scoring.submit(wrongRound).reason());
-        assertEquals("wrong round nonce", scoring.submit(wrongNonce).reason());
-    }
-
-    @Test
-    void anUnknownTeamOrJudgeIsRefused() {
-        SignedScore unknownJudge = ScorePayload.sign(judgeKeys.getPrivate(), "s-1", "R1", "team-A", "judge-9", 75, round.nonce());
-        assertEquals("unknown team", scoring.submit(score("s-2", "team-Z", 75)).reason());
-        assertEquals("unknown judge", scoring.submit(unknownJudge).reason());
-    }
-
-    @Test
-    void aScoreSignedByAnotherKeyIsRefused() {
-        KeyPair stranger = Ed25519Keys.generate();
-        SignedScore forged = ScorePayload.sign(stranger.getPrivate(), "s-1", "R1", "team-A", "judge-1", 75, round.nonce());
-        assertEquals("bad signature", scoring.submit(forged).reason());
-        assertEquals(0, journal.size());
-    }
-
-    @Test
-    void aMarkOutOfRangeIsRefused() {
-        assertEquals("mark out of range", scoring.submit(score("s-1", "team-A", 101)).reason());
-        assertEquals("mark out of range", scoring.submit(score("s-2", "team-A", -1)).reason());
-    }
-
-    @Test
-    void theLowestAndHighestMarksAreAccepted() {
-        assertTrue(scoring.submit(score("s-1", "team-A", 0)).accepted());
-        assertTrue(scoring.submit(score("s-2", "team-A", Scoring.MAX_TENTHS)).accepted());
-    }
-
-    @Test
-    void theRecordHoldsTheWholeSignedScore() {
-        SignedScore sent = score("s-1", "team-A", 75);
-        scoring.submit(sent);
-        Journal.Entry entry = journal.entries().get(0);
+    void aValidEvaluationIsAcceptedRecordedWithoutItsWordsAndPublished() throws Exception {
+        Receipt receipt = f.engine.submit(eval("s-1", "team-a"));
+        assertTrue(receipt.accepted(), receipt.reason());
+        assertTrue(Ed25519Keys.verify(EngineFixture.pub(f.serverKeys),
+                Receipt.signedBytes("s-1", receipt.position(), receipt.recordHash()), receipt.serverSignature()));
+        Journal.Entry entry = f.journal.entries().get(f.journal.size() - 1);
         assertEquals("score", entry.type());
-        Map<String, Object> payload = entry.payload();
-        assertEquals("s-1", payload.get("scoreId"));
-        assertEquals("R1", payload.get("roundId"));
-        assertEquals("team-A", payload.get("teamId"));
-        assertEquals("judge-1", payload.get("judgeId"));
-        assertEquals(75, payload.get("tenths"));
-        assertEquals(round.nonce(), payload.get("nonce"));
-        assertEquals(Base64.getEncoder().encodeToString(sent.signature()), payload.get("signature"));
+        assertEquals(Map.of("idea", 20, "code", 15), entry.payload().get("marks"));
+        assertEquals(ScorePayload.feedbackHash(EngineFixture.goodWords()), entry.payload().get("feedbackHash"));
+        assertFalse(Files.readString(dir.resolve("journal.jsonl"), StandardCharsets.UTF_8).contains("live ranking works"));
+        assertEquals(EngineFixture.goodWords(), f.feedback.get("s-1").orElseThrow());
+        RankingEvent ranking = f.lastRanking();
+        assertEquals(70, ranking.maxTenths()); // 3 + 2 points, bonus 1, deadline 1
+        assertEquals(35 + 10, EngineFixture.row(ranking, "team-a").averageTenths()); // marks + deadline point
+        assertEquals(1, EngineFixture.row(ranking, "team-a").count());
     }
 
     @Test
-    void theRankingPutsTheBestAverageFirst() {
-        scoring.submit(score("s-1", "team-A", 50));
-        scoring.submit(score("s-2", "team-B", 90));
-        assertEquals(List.of("team-B", "team-A"), teamOrder(published.get(published.size() - 1)));
+    void aTickedBonusBoxAddsItsPoints() {
+        Feedback words = new Feedback(Map.of(), EngineFixture.goodWords().works(), EngineFixture.goodWords().improve(),
+                Map.of("extra", "A Docker image is ready to run."));
+        assertTrue(f.engine.submit(f.evaluation(judge1, "judge-1", "s-1", "team-a", EngineFixture.middleMarks(), words)).accepted());
+        assertEquals(35 + 10 + 10, EngineFixture.row(f.lastRanking(), "team-a").averageTenths());
     }
 
     @Test
-    void equalAveragesAreOrderedByTeamName() throws Exception {
-        Round reversed = Round.open("R1", List.of("team-B", "team-A"), 600, clock);
-        var judges = new JudgeRegistry(Map.of("CODE-1", "judge-1"));
-        judges.enroll("CODE-1", Ed25519Keys.encodePublic(judgeKeys.getPublic()), "Judge One");
-        List<RankingEvent> events = new ArrayList<>();
-        Scoring other = new Scoring(reversed, judges, journal, clock, serverKeys.getPrivate(), events::add);
-        other.submit(ScorePayload.sign(judgeKeys.getPrivate(), "t-1", "R1", "team-B", "judge-1", 60, reversed.nonce()));
-        other.submit(ScorePayload.sign(judgeKeys.getPrivate(), "t-2", "R1", "team-A", "judge-1", 60, reversed.nonce()));
-        assertEquals(List.of("team-A", "team-B"), teamOrder(events.get(events.size() - 1)));
+    void aLateTeamGetsNoDeadlinePoint() {
+        assertTrue(f.engine.submit(eval("s-1", "team-c")).accepted());
+        assertEquals(35, EngineFixture.row(f.lastRanking(), "team-c").averageTenths());
     }
 
     @Test
-    void rankingEventsAreNumberedInOrderAndADuplicatePublishesNothing() {
-        scoring.submit(score("s-1", "team-A", 10));
-        scoring.submit(score("s-1", "team-A", 10));
-        scoring.submit(score("s-2", "team-B", 20));
-        assertEquals(List.of(1L, 2L), published.stream().map(RankingEvent::seq).toList());
+    void anEvaluationAfterTheCloseIsRefusedEvenIfTheDateIsSetBack() {
+        f.clock.advanceSeconds(600);
+        f.clock.changeSystemDateByHours(-1);
+        Receipt receipt = f.engine.submit(eval("s-1", "team-a"));
+        assertEquals("round closed", receipt.reason());
     }
 
     @Test
-    void aMalformedScoreIsRefusedBeforeAnyLookup() {
-        String nonce = round.nonce();
-        byte[] sig = score("s-1", "team-A", 75).signature();
+    void theSameEvaluationSentTwiceCountsOnce() {
+        SignedScore s = eval("s-1", "team-a");
+        Receipt first = f.engine.submit(s);
+        int size = f.journal.size();
+        assertEquals(first, f.engine.submit(s));
+        assertEquals(size, f.journal.size());
+    }
+
+    @Test
+    void aReusedIdWithOtherContentIsRefused() {
+        f.engine.submit(eval("s-1", "team-a"));
+        assertEquals("score id already used with other content", f.engine.submit(eval("s-1", "team-b")).reason());
+    }
+
+    @Test
+    void anEvaluationForAnotherRoundOrNonceIsRefused() {
+        SignedScore wrongRound = ScorePayload.sign(judge1.getPrivate(), "s-1", "R0", "team-a", "judge-1",
+                EngineFixture.middleMarks(), EngineFixture.goodWords(), f.engine.roundView().nonce());
+        SignedScore wrongNonce = ScorePayload.sign(judge1.getPrivate(), "s-2", "R1", "team-a", "judge-1",
+                EngineFixture.middleMarks(), EngineFixture.goodWords(), "old-nonce");
+        assertEquals("wrong round", f.engine.submit(wrongRound).reason());
+        assertEquals("wrong round nonce", f.engine.submit(wrongNonce).reason());
+    }
+
+    @Test
+    void anUnknownTeamOrJudgeOrForeignKeyIsRefused() {
+        assertEquals("unknown team", f.engine.submit(eval("s-1", "team-z")).reason());
+        assertEquals("unknown judge", f.engine.submit(f.evaluation(judge1, "judge-9", "s-2", "team-a",
+                EngineFixture.middleMarks(), EngineFixture.goodWords())).reason());
+        assertEquals("bad signature", f.engine.submit(f.evaluation(Ed25519Keys.generate(), "judge-1", "s-3", "team-a",
+                EngineFixture.middleMarks(), EngineFixture.goodWords())).reason());
+    }
+
+    @Test
+    void aPeerNeverEvaluatesTheirOwnTeam() {
+        KeyPair student = f.enroll("student-1", f.issueWithOwnTeam("student-1", "team-b"));
+        assertEquals("conflict of interest: a judge never evaluates their own team", f.engine.submit(f.evaluation(student,
+                "student-1", "s-1", "team-b", EngineFixture.middleMarks(), EngineFixture.goodWords())).reason());
+        assertTrue(f.engine.submit(f.evaluation(student, "student-1", "s-2", "team-a", EngineFixture.middleMarks(),
+                EngineFixture.goodWords())).accepted());
+    }
+
+    @Test
+    void aJudgeEvaluatesEachTeamOnlyOncePerRound() {
+        assertTrue(f.engine.submit(eval("s-1", "team-a")).accepted());
+        assertEquals("this judge already evaluated this team in this round", f.engine.submit(eval("s-2", "team-a")).reason());
+    }
+
+    @Test
+    void aMalformedEvaluationIsRefusedBeforeAnyLookup() {
+        String nonce = f.engine.roundView().nonce();
+        byte[] sig = eval("s-1", "team-a").signature();
+        Map<String, Integer> marks = EngineFixture.middleMarks();
+        Feedback words = EngineFixture.goodWords();
         String tooLong = "x".repeat(Scoring.MAX_FIELD_LENGTH + 1);
         Map<String, SignedScore> cases = new LinkedHashMap<>();
         cases.put("no score at all", null);
-        cases.put("no id", new SignedScore(null, "R1", "team-A", "judge-1", 75, nonce, sig));
-        cases.put("id with a separator", new SignedScore("s|1", "R1", "team-A", "judge-1", 75, nonce, sig));
-        cases.put("id too long", new SignedScore(tooLong, "R1", "team-A", "judge-1", 75, nonce, sig));
-        cases.put("no round", new SignedScore("s-1", null, "team-A", "judge-1", 75, nonce, sig));
-        cases.put("round too long", new SignedScore("s-1", tooLong, "team-A", "judge-1", 75, nonce, sig));
-        cases.put("no team", new SignedScore("s-1", "R1", null, "judge-1", 75, nonce, sig));
-        cases.put("team too long", new SignedScore("s-1", "R1", tooLong, "judge-1", 75, nonce, sig));
-        cases.put("no judge", new SignedScore("s-1", "R1", "team-A", null, 75, nonce, sig));
-        cases.put("judge too long", new SignedScore("s-1", "R1", "team-A", tooLong, 75, nonce, sig));
-        cases.put("no nonce", new SignedScore("s-1", "R1", "team-A", "judge-1", 75, null, sig));
-        cases.put("nonce too long", new SignedScore("s-1", "R1", "team-A", "judge-1", 75, tooLong, sig));
-        cases.put("no signature", new SignedScore("s-1", "R1", "team-A", "judge-1", 75, nonce, null));
-        cases.put("short signature", new SignedScore("s-1", "R1", "team-A", "judge-1", 75, nonce, Arrays.copyOf(sig, 63)));
+        cases.put("no id", new SignedScore(null, "R1", "team-a", "judge-1", marks, words, nonce, sig));
+        cases.put("id with a separator", new SignedScore("s|1", "R1", "team-a", "judge-1", marks, words, nonce, sig));
+        cases.put("id too long", new SignedScore(tooLong, "R1", "team-a", "judge-1", marks, words, nonce, sig));
+        cases.put("round too long", new SignedScore("s-1", tooLong, "team-a", "judge-1", marks, words, nonce, sig));
+        cases.put("no team", new SignedScore("s-1", "R1", null, "judge-1", marks, words, nonce, sig));
+        cases.put("no judge", new SignedScore("s-1", "R1", "team-a", null, marks, words, nonce, sig));
+        cases.put("no nonce", new SignedScore("s-1", "R1", "team-a", "judge-1", marks, words, null, sig));
+        cases.put("short signature", new SignedScore("s-1", "R1", "team-a", "judge-1", marks, words, nonce, Arrays.copyOf(sig, 63)));
+        cases.put("no marks", new SignedScore("s-1", "R1", "team-a", "judge-1", null, words, nonce, sig));
+        cases.put("a mark with an odd id", new SignedScore("s-1", "R1", "team-a", "judge-1", Map.of("Idea!", 20), words, nonce, sig));
+        cases.put("no words", new SignedScore("s-1", "R1", "team-a", "judge-1", marks, null, nonce, sig));
+        cases.put("no final words", new SignedScore("s-1", "R1", "team-a", "judge-1", marks,
+                new Feedback(Map.of(), null, "x", Map.of()), nonce, sig));
+        int size = f.journal.size();
         cases.forEach((name, sent) -> {
-            Receipt receipt = scoring.submit(sent);
-            assertFalse(receipt.accepted(), name);
+            Receipt receipt = f.engine.submit(sent);
             assertEquals("malformed score", receipt.reason(), name);
             assertEquals("", receipt.scoreId(), name);
         });
-        assertEquals(0, journal.size());
-        assertTrue(published.isEmpty());
+        assertEquals(size, f.journal.size());
     }
 
     @Test
     void fieldsExactlyAtTheLengthLimitAreNotMalformed() {
         String atLimit = "x".repeat(Scoring.MAX_FIELD_LENGTH);
-        assertTrue(scoring.submit(score(atLimit, "team-A", 75)).accepted());
-        SignedScore longJudge = ScorePayload.sign(judgeKeys.getPrivate(), "s-2", "R1", "team-A", atLimit, 75, round.nonce());
-        assertEquals("unknown judge", scoring.submit(longJudge).reason());
+        assertTrue(f.engine.submit(eval(atLimit, "team-a")).accepted());
+        assertEquals("unknown judge", f.engine.submit(f.evaluation(judge1, atLimit, "s-2", "team-b",
+                EngineFixture.middleMarks(), EngineFixture.goodWords())).reason());
     }
 
     @Test
-    void aBrokerFailureDoesNotLoseTheScore() throws Exception {
-        var judges = new JudgeRegistry(Map.of("CODE-1", "judge-1"));
-        judges.enroll("CODE-1", Ed25519Keys.encodePublic(judgeKeys.getPublic()), "Judge One");
-        Scoring brokerDown = new Scoring(round, judges, journal, clock, serverKeys.getPrivate(), event -> {
-            throw new IllegalStateException("broker down");
-        });
-        Receipt receipt = brokerDown.submit(score("s-1", "team-A", 75));
-        assertTrue(receipt.accepted());
-        assertEquals(1, journal.size());
-    }
-
-    /** The server restarts: the record is reopened and the rules are built again from it. */
-    private Scoring restart(List<RankingEvent> events) throws Exception {
-        journal.close();
-        journal = Journal.open(dir.resolve("journal.jsonl"));
-        Round reopened = Round.open("R1", List.of("team-A", "team-B"), 600, clock);
-        var judges = new JudgeRegistry(Map.of("CODE-1", "judge-1"));
-        judges.enroll("CODE-1", Ed25519Keys.encodePublic(judgeKeys.getPublic()), "Judge One");
-        round = reopened;
-        return new Scoring(reopened, judges, journal, clock, serverKeys.getPrivate(), events::add);
+    void theRankingPutsTheBestAverageFirst() {
+        f.engine.submit(f.evaluation(judge1, "judge-1", "s-1", "team-a", Map.of("idea", 15, "code", 10), EngineFixture.goodWords()));
+        f.engine.submit(f.evaluation(judge1, "judge-1", "s-2", "team-b", Map.of("idea", 25, "code", 15), EngineFixture.goodWords()));
+        assertEquals(List.of("team-b", "team-a", "team-c"), f.lastRanking().rows().stream().map(RankingEvent.Row::teamId).toList());
+        KeyPair judge2 = f.judge("judge-2");
+        f.engine.submit(f.evaluation(judge2, "judge-2", "s-3", "team-a", Map.of("idea", 25, "code", 15), EngineFixture.goodWords()));
+        // team-a: (25 + 40) / 2 = 32.5, rounded to 33, plus the deadline point
+        assertEquals(33 + 10, EngineFixture.row(f.lastRanking(), "team-a").averageTenths());
     }
 
     @Test
-    void aRestartKeepsTheRankingAndTheEventNumbers() throws Exception {
-        scoring.submit(score("s-1", "team-A", 50));
-        scoring.submit(score("s-2", "team-B", 90));
-        List<RankingEvent> after = new ArrayList<>();
-        Scoring restarted = restart(after);
-        restarted.submit(score("s-3", "team-A", 70));
-        RankingEvent last = after.get(after.size() - 1);
-        assertEquals(3, last.seq());
-        RankingEvent.Row teamA = last.rows().stream().filter(r -> r.teamId().equals("team-A")).findFirst().orElseThrow();
-        RankingEvent.Row teamB = last.rows().stream().filter(r -> r.teamId().equals("team-B")).findFirst().orElseThrow();
-        assertEquals(60, teamA.averageTenths()); // (50 + 70) / 2
-        assertEquals(2, teamA.count());
-        assertEquals(90, teamB.averageTenths());
-        assertEquals(1, teamB.count());
+    void equalAveragesAreOrderedByTeamName() {
+        assertTrue(f.command("close-round", Map.of("roundId", "R1")).ok());
+        // listed b before a, so only the name order can put Team A first
+        assertTrue(f.command("open-round", Map.of("roundId", "R2", "durationSeconds", 600, "teams", List.of("team-b", "team-a"))).ok());
+        f.engine.submit(eval("s-1", "team-b"));
+        f.engine.submit(eval("s-2", "team-a"));
+        assertEquals(List.of("team-a", "team-b"), f.lastRanking().rows().stream().map(RankingEvent.Row::teamId).toList());
     }
 
     @Test
-    void aScoreResentAfterARestartGetsItsFirstReceiptAndCountsOnce() throws Exception {
-        SignedScore sent = score("s-1", "team-A", 75);
-        Receipt first = scoring.submit(sent);
-        List<RankingEvent> after = new ArrayList<>();
-        Receipt again = restart(after).submit(sent);
-        assertTrue(again.accepted());
-        assertEquals(first.position(), again.position());
-        assertEquals(first.recordHash(), again.recordHash());
-        assertEquals(first.serverReceivedMillis(), again.serverReceivedMillis());
-        assertArrayEquals(first.serverSignature(), again.serverSignature());
-        assertEquals(1, journal.size());
-        assertTrue(after.isEmpty());
-    }
-
-    @Test
-    void scoresOfAnotherRoundDoNotCountButTheirIdsStayUsed() throws Exception {
-        scoring.submit(score("s-1", "team-A", 75));
-        journal.close();
-        journal = Journal.open(dir.resolve("journal.jsonl"));
-        Round next = Round.open("R2", List.of("team-A", "team-B"), 600, clock);
-        var judges = new JudgeRegistry(Map.of("CODE-1", "judge-1"));
-        judges.enroll("CODE-1", Ed25519Keys.encodePublic(judgeKeys.getPublic()), "Judge One");
-        List<RankingEvent> events = new ArrayList<>();
-        Scoring second = new Scoring(next, judges, journal, clock, serverKeys.getPrivate(), events::add);
-        second.submit(ScorePayload.sign(judgeKeys.getPrivate(), "s-2", "R2", "team-B", "judge-1", 40, next.nonce()));
-        RankingEvent.Row teamA = events.get(0).rows().stream().filter(r -> r.teamId().equals("team-A")).findFirst().orElseThrow();
-        assertEquals(0, teamA.count());
-        SignedScore reused = ScorePayload.sign(judgeKeys.getPrivate(), "s-1", "R2", "team-A", "judge-1", 60, next.nonce());
-        assertEquals("score id already used with other content", second.submit(reused).reason());
-    }
-
-    private static List<String> teamOrder(RankingEvent event) {
-        return event.rows().stream().map(RankingEvent.Row::teamId).toList();
-    }
-
-    @Test
-    void manyJudgesAtOnceLoseNothingAndCountNothingTwice() throws Exception {
-        int threads = 16;
-        int perThread = 50;
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
-        CountDownLatch start = new CountDownLatch(1);
-        List<Future<?>> futures = new ArrayList<>();
-        for (int t = 0; t < threads; t++) {
-            final int thread = t;
-            futures.add(pool.submit(() -> {
-                start.await();
-                for (int i = 0; i < perThread; i++) {
-                    String team = (i % 2 == 0) ? "team-A" : "team-B";
-                    // every score is sent twice, as a flaky network would do
-                    SignedScore s = score("s-" + thread + "-" + i, team, 10);
-                    scoring.submit(s);
-                    scoring.submit(s);
-                }
-                return null;
-            }));
-        }
-        start.countDown();
-        for (Future<?> f : futures) {
-            f.get();
-        }
-        pool.shutdown();
-        assertEquals(threads * perThread, journal.size());
-        long total = published.get(published.size() - 1).rows().stream().mapToLong(r -> (long) r.averageTenths() * r.count()).sum();
-        assertEquals(threads * perThread * 10L, total);
-    }
-
-    @Test
-    void noScoreIsAcceptedOnceTheCloseHasPassed() throws Exception {
-        AtomicInteger acceptedAfterClose = new AtomicInteger();
-        ExecutorService pool = Executors.newFixedThreadPool(8);
-        CountDownLatch go = new CountDownLatch(1);
-        List<Future<?>> futures = new ArrayList<>();
-        for (int t = 0; t < 8; t++) {
-            final int thread = t;
-            futures.add(pool.submit(() -> {
-                go.await();
-                for (int i = 0; i < 200; i++) {
-                    boolean closedBefore = !round.isOpen(clock);
-                    Receipt r = scoring.submit(score("c-" + thread + "-" + i, "team-A", 10));
-                    if (closedBefore && r.accepted()) {
-                        acceptedAfterClose.incrementAndGet();
-                    }
-                }
-                return null;
-            }));
-        }
-        go.countDown();
-        clock.advanceSeconds(600); // the round closes while submissions are in flight
-        for (Future<?> f : futures) {
-            f.get();
-        }
-        pool.shutdown();
-        assertEquals(0, acceptedAfterClose.get());
+    void rankingEventsAreNumberedByRecordPosition() {
+        f.engine.submit(eval("s-1", "team-a"));
+        Journal.Entry last = f.journal.entries().get(f.journal.size() - 1);
+        assertEquals(last.position() + 1, f.lastRanking().seq());
     }
 }

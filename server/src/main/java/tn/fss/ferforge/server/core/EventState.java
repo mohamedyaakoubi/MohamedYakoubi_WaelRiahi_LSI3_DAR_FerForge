@@ -1,0 +1,186 @@
+package tn.fss.ferforge.server.core;
+
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import tn.fss.ferforge.common.dto.Grid;
+import tn.fss.ferforge.common.dto.RoundView;
+import tn.fss.ferforge.common.dto.TeamView;
+import tn.fss.ferforge.common.grid.Grids;
+
+/**
+ * The event and its rounds (design F1, ADR 0006): the teams, the grid, the current round, and how
+ * a round that was open when the server stopped resumes (threat model T30). Not thread-safe on its
+ * own: the engine's lock guards it.
+ */
+final class EventState {
+
+    record Team(String id, String name, boolean onTime) {}
+
+    record EventInfo(String eventId, String title, Map<String, Team> teams, Grid grid) {}
+
+    /** A round as the record describes it, followed while the record is read again at start. */
+    private record RoundRecord(String id, List<String> teams, long durationSeconds, long openedMillis, String nonce,
+                               long extraSeconds, boolean closed) {}
+
+    private final RecordWriter record;
+    private final Clock clock;
+    private EventInfo event;
+    private Round round;
+    private final Set<String> roundIds = new HashSet<>();
+    private RoundRecord lastRound;
+    private long lastMillis;
+
+    EventState(RecordWriter record, Clock clock) {
+        this.record = record;
+        this.clock = clock;
+    }
+
+    /** The event, or null before it is created. */
+    EventInfo event() {
+        return event;
+    }
+
+    EventInfo requireEvent() {
+        if (event == null) {
+            throw new Refusal("no event yet");
+        }
+        return event;
+    }
+
+    /** The current or last round, or null before the first one opens. */
+    Round round() {
+        return round;
+    }
+
+    boolean roundOpen() {
+        return round != null && round.isOpen(clock);
+    }
+
+    boolean roundIdUsed(String roundId) {
+        return roundIds.contains(roundId);
+    }
+
+    void create(Map<String, Object> payload) {
+        if (event != null) {
+            throw new Refusal("an event already exists");
+        }
+        record.append("event-created", payload);
+        replayEventCreated(payload);
+    }
+
+    Journal.Entry setOnTime(String teamId, boolean onTime, long seq) {
+        Map<String, Object> payload = Map.of("seq", seq, "teamId", teamId, "onTime", onTime);
+        Journal.Entry entry = record.append("team-on-time", payload);
+        replayTeamOnTime(payload);
+        return entry;
+    }
+
+    Journal.Entry openRound(String roundId, List<String> teams, int seconds, long seq) {
+        String nonce = Round.newNonce();
+        Map<String, Object> payload = Map.of("seq", seq, "roundId", roundId, "teams", teams, "durationSeconds", seconds,
+                "openedMillis", clock.wallMillis(), "nonce", nonce);
+        Journal.Entry entry = record.append("round-opened", payload);
+        roundIds.add(roundId);
+        round = Round.open(roundId, teams, seconds, nonce, clock);
+        return entry;
+    }
+
+    void extend(String roundId, int extraSeconds, String reason, long seq) {
+        requireOpen(roundId);
+        record.append("round-extended", Map.of("seq", seq, "roundId", roundId, "extraSeconds", extraSeconds, "reason", reason));
+        round.extend(extraSeconds);
+    }
+
+    Journal.Entry close(String roundId, long seq) {
+        requireOpen(roundId);
+        Journal.Entry entry = record.append("round-closed", Map.of("seq", seq, "roundId", roundId));
+        round.close();
+        return entry;
+    }
+
+    private void requireOpen(String roundId) {
+        if (round == null || !round.id().equals(roundId) || !round.isOpen(clock)) {
+            throw new Refusal("round " + roundId + " is not open");
+        }
+    }
+
+    RoundView view(String serverPublicKey) {
+        if (event == null) {
+            return RoundView.none(serverPublicKey);
+        }
+        List<String> teamIds = round == null ? List.copyOf(event.teams().keySet()) : round.teams();
+        List<TeamView> teams = teamIds.stream().map(id -> new TeamView(id, event.teams().get(id).name())).toList();
+        if (round == null) {
+            return new RoundView("", teams, false, 0, "", serverPublicKey, event.grid());
+        }
+        return new RoundView(round.id(), teams, round.isOpen(clock), round.remainingMillis(clock), round.nonce(),
+                serverPublicKey, event.grid());
+    }
+
+    // ------------------------------------------------------------------ rebuilding from the record
+
+    void noteTime(long serverMillis) {
+        lastMillis = Math.max(lastMillis, serverMillis);
+    }
+
+    @SuppressWarnings("unchecked")
+    void replayEventCreated(Map<String, Object> p) {
+        Map<String, Team> teams = new LinkedHashMap<>();
+        for (Map<String, Object> t : (List<Map<String, Object>>) p.get("teams")) {
+            teams.put((String) t.get("id"), new Team((String) t.get("id"), (String) t.get("name"), Boolean.TRUE.equals(t.get("onTime"))));
+        }
+        event = new EventInfo((String) p.get("eventId"), (String) p.get("title"), teams,
+                Grids.fromMap((Map<String, Object>) p.get("grid")));
+    }
+
+    void replayTeamOnTime(Map<String, Object> p) {
+        Map<String, Team> teams = new LinkedHashMap<>(event.teams());
+        Team t = teams.get((String) p.get("teamId"));
+        teams.put(t.id(), new Team(t.id(), t.name(), Boolean.TRUE.equals(p.get("onTime"))));
+        event = new EventInfo(event.eventId(), event.title(), teams, event.grid());
+    }
+
+    @SuppressWarnings("unchecked")
+    void replayRoundOpened(Map<String, Object> p) {
+        roundIds.add((String) p.get("roundId"));
+        lastRound = new RoundRecord((String) p.get("roundId"), (List<String>) p.get("teams"),
+                ((Number) p.get("durationSeconds")).longValue(), ((Number) p.get("openedMillis")).longValue(),
+                (String) p.get("nonce"), 0, false);
+    }
+
+    void replayRoundExtended(Map<String, Object> p) {
+        RoundRecord r = lastRound;
+        lastRound = new RoundRecord(r.id(), r.teams(), r.durationSeconds(), r.openedMillis(), r.nonce(),
+                r.extraSeconds() + ((Number) p.get("extraSeconds")).longValue(), false);
+    }
+
+    void replayRoundClosed() {
+        RoundRecord r = lastRound;
+        lastRound = new RoundRecord(r.id(), r.teams(), r.durationSeconds(), r.openedMillis(), r.nonce(), r.extraSeconds(), true);
+    }
+
+    /**
+     * After the whole record is read: the last round becomes the current one. If it was still open,
+     * it resumes for what is left. Wall time is the only clock that crosses a restart, and elapsed
+     * time is at least what the record already shows, so a clock set back during the restart never
+     * gives extra time (T30). The resume is written to the record.
+     */
+    void finishReplay() {
+        RoundRecord r = lastRound;
+        if (r == null) {
+            return;
+        }
+        if (r.closed()) {
+            round = Round.resume(r.id(), r.teams(), 0, r.nonce(), clock);
+            round.close();
+            return;
+        }
+        long elapsed = Math.max(clock.wallMillis(), lastMillis) - r.openedMillis();
+        long remaining = Math.max(0, (r.durationSeconds() + r.extraSeconds()) * 1000 - elapsed);
+        round = Round.resume(r.id(), r.teams(), remaining, r.nonce(), clock);
+        record.append("round-resumed", Map.of("roundId", r.id(), "remainingMillis", remaining));
+    }
+}

@@ -1,0 +1,276 @@
+package tn.fss.ferforge.server.core;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
+import tn.fss.ferforge.common.dto.CommandResult;
+import tn.fss.ferforge.common.dto.Grid;
+import tn.fss.ferforge.common.dto.SignedCommand;
+import tn.fss.ferforge.common.grid.Grids;
+import tn.fss.ferforge.common.json.CanonicalJson;
+import tn.fss.ferforge.common.score.CommandPayload;
+
+/**
+ * Runs the organizer's signed commands (design F1, threat model T15, T24; ASVS v5.0.0-8.2.1,
+ * 8.3.1). A command must carry the organizer's signature and a number above every number used
+ * before; the same last command sent again gets its first answer and changes nothing. Arguments
+ * come from the network, so a missing or mistyped one is a refusal, never a crash. Not
+ * thread-safe on its own: the engine's lock guards it.
+ */
+final class OrganizerCommands {
+
+    private record LastCommand(long seq, String name, String argsJson, CommandResult result) {}
+
+    /** Event, team, judge and round ids: names the organizer types, short and plain. */
+    private static final Pattern NAME_ID = Pattern.compile("[A-Za-z0-9-]{1,32}");
+
+    private final Enrollment enrollment;
+    private final EventState state;
+    private final Scoring scoring;
+    private final Ranking ranking;
+    private final Clock clock;
+    private long lastSeq;
+    private LastCommand lastCommand;
+
+    OrganizerCommands(Enrollment enrollment, EventState state, Scoring scoring, Ranking ranking, Clock clock) {
+        this.enrollment = enrollment;
+        this.state = state;
+        this.scoring = scoring;
+        this.ranking = ranking;
+        this.clock = clock;
+    }
+
+    /** While the record is read at start: the highest command number already used. */
+    void noteSeq(long seq) {
+        lastSeq = Math.max(lastSeq, seq);
+    }
+
+    CommandResult run(SignedCommand command) {
+        Optional<String> organizerKey = enrollment.organizerKey();
+        if (organizerKey.isEmpty()) {
+            return CommandResult.refused("no organizer yet");
+        }
+        if (command == null || command.name() == null || command.argsJson() == null || command.signature() == null
+                || command.argsJson().length() > 200_000) {
+            return CommandResult.refused("malformed command");
+        }
+        if (!CommandPayload.verify(command, organizerKey.get())) {
+            return CommandResult.refused("bad signature");
+        }
+        if (lastCommand != null && command.seq() == lastCommand.seq() && command.name().equals(lastCommand.name())
+                && command.argsJson().equals(lastCommand.argsJson())) {
+            return lastCommand.result(); // the first answer was lost: same answer, nothing changes (T24)
+        }
+        if (command.seq() <= lastSeq) {
+            return command.seq() == lastSeq && lastCommand == null
+                    ? CommandResult.refused("command already applied before the restart")
+                    : CommandResult.refused("command number already used");
+        }
+        Map<String, Object> args;
+        try {
+            args = CanonicalJson.read(command.argsJson());
+        } catch (IllegalArgumentException e) {
+            return CommandResult.refused("arguments are not a JSON object");
+        }
+        CommandResult result;
+        try {
+            result = switch (command.name()) {
+                case "create-event" -> createEvent(args, command.seq());
+                case "issue-codes" -> issueCodes(args, command.seq());
+                case "revoke-code" -> revokeCode(args, command.seq());
+                case "set-on-time" -> setOnTime(args, command.seq());
+                case "open-round" -> openRound(args, command.seq());
+                case "extend-round" -> extendRound(args, command.seq());
+                case "close-round" -> closeRound(args, command.seq());
+                case "status" -> status();
+                default -> CommandResult.refused("unknown command");
+            };
+        } catch (Refusal | IllegalArgumentException e) {
+            result = CommandResult.refused(e.getMessage());
+        } catch (ClassCastException | NullPointerException e) {
+            result = CommandResult.refused("an argument is missing or has the wrong type");
+        }
+        if (result.ok()) {
+            lastSeq = command.seq();
+            lastCommand = new LastCommand(command.seq(), command.name(), command.argsJson(), result);
+        }
+        return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    private CommandResult createEvent(Map<String, Object> args, long seq) {
+        if (state.event() != null) {
+            throw new Refusal("an event already exists");
+        }
+        String eventId = id(args.get("eventId"), "event id");
+        String title = text(args.get("title"), "title", 120);
+        Object teamList = args.get("teams");
+        if (!(teamList instanceof List<?> teams) || teams.isEmpty() || teams.size() > 200) {
+            throw new Refusal("teams must be a list of 1 to 200 teams");
+        }
+        Set<String> seen = new HashSet<>();
+        List<Map<String, Object>> clean = new ArrayList<>();
+        for (Object item : teams) {
+            Map<String, Object> team = (Map<String, Object>) item;
+            String teamId = id(team.get("id"), "team id");
+            if (!seen.add(teamId)) {
+                throw new Refusal("the team id " + teamId + " is used twice");
+            }
+            clean.add(Map.of("id", teamId, "name", text(team.get("name"), "team name", 80),
+                    "onTime", !Boolean.FALSE.equals(team.get("onTime"))));
+        }
+        Grid grid = Grids.fromMap((Map<String, Object>) args.get("grid"));
+        state.create(Map.of("seq", seq, "eventId", eventId, "title", title, "teams", clean, "grid", Grids.toMap(grid)));
+        return CommandResult.done("event " + eventId + " created with " + clean.size() + " teams", Map.of());
+    }
+
+    @SuppressWarnings("unchecked")
+    private CommandResult issueCodes(Map<String, Object> args, long seq) {
+        EventState.EventInfo event = state.requireEvent();
+        Object judgeList = args.get("judges");
+        if (!(judgeList instanceof List<?> wanted) || wanted.isEmpty() || wanted.size() > 200) {
+            throw new Refusal("judges must be a list of 1 to 200 judges");
+        }
+        int hours = args.get("validityHours") == null ? 24 : number(args.get("validityHours"), "validity in hours", 1, 720);
+        List<String[]> plan = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Object item : wanted) { // every judge is checked before any code is issued: all or nothing
+            Map<String, Object> judge = (Map<String, Object>) item;
+            String judgeId = id(judge.get("judgeId"), "judge id");
+            String ownTeam = judge.get("ownTeam") == null || "".equals(judge.get("ownTeam")) ? "" : id(judge.get("ownTeam"), "own team");
+            if (!ownTeam.isEmpty() && !event.teams().containsKey(ownTeam)) {
+                throw new Refusal("unknown team " + ownTeam);
+            }
+            if (!seen.add(judgeId)) {
+                throw new Refusal("judge " + judgeId + " already has a code or is enrolled");
+            }
+            enrollment.checkCanIssue(judgeId);
+            plan.add(new String[] {judgeId, ownTeam});
+        }
+        long expiresAt = clock.wallMillis() + hours * 3_600_000L;
+        Map<String, String> shownOnce = new LinkedHashMap<>();
+        for (String[] judge : plan) {
+            shownOnce.put(judge[0], enrollment.issue(judge[0], judge[1], expiresAt, seq));
+        }
+        return CommandResult.done(plan.size() + " codes issued, valid " + hours + " h; they are shown only now", shownOnce);
+    }
+
+    private CommandResult revokeCode(Map<String, Object> args, long seq) {
+        String judgeId = id(args.get("judgeId"), "judge id");
+        enrollment.revoke(judgeId, seq);
+        return CommandResult.done("code of " + judgeId + " revoked", Map.of());
+    }
+
+    private CommandResult setOnTime(Map<String, Object> args, long seq) {
+        EventState.EventInfo event = state.requireEvent();
+        String teamId = id(args.get("teamId"), "team id");
+        if (!event.teams().containsKey(teamId) || !(args.get("onTime") instanceof Boolean onTime)) {
+            throw new Refusal("give a known team id and onTime true or false");
+        }
+        Journal.Entry entry = state.setOnTime(teamId, onTime, seq);
+        publishRanking(entry);
+        return CommandResult.done(teamId + (onTime ? " is on time" : " is late"), Map.of());
+    }
+
+    @SuppressWarnings("unchecked")
+    private CommandResult openRound(Map<String, Object> args, long seq) {
+        EventState.EventInfo event = state.requireEvent();
+        if (state.roundOpen()) {
+            throw new Refusal("round " + state.round().id() + " is still open");
+        }
+        String roundId = id(args.get("roundId"), "round id");
+        if (state.roundIdUsed(roundId)) {
+            throw new Refusal("round id " + roundId + " was already used");
+        }
+        int seconds = number(args.get("durationSeconds"), "duration in seconds", 10, 86_400);
+        List<String> teams = new ArrayList<>();
+        if (args.get("teams") == null) {
+            teams.addAll(event.teams().keySet());
+        } else {
+            for (Object t : (List<Object>) args.get("teams")) {
+                String teamId = id(t, "team id");
+                if (!event.teams().containsKey(teamId) || teams.contains(teamId)) {
+                    throw new Refusal("unknown or repeated team " + teamId);
+                }
+                teams.add(teamId);
+            }
+            if (teams.isEmpty()) {
+                throw new Refusal("a round needs at least one team");
+            }
+        }
+        Journal.Entry entry = state.openRound(roundId, teams, seconds, seq);
+        publishRanking(entry);
+        return CommandResult.done("round " + roundId + " open for " + seconds + " s", Map.of("nonce", state.round().nonce()));
+    }
+
+    private CommandResult extendRound(Map<String, Object> args, long seq) {
+        String roundId = id(args.get("roundId"), "round id");
+        int extra = number(args.get("extraSeconds"), "extra seconds", 1, 86_400);
+        state.extend(roundId, extra, text(args.get("reason"), "reason", 200), seq);
+        return CommandResult.done("round " + roundId + " extended by " + extra + " s", Map.of());
+    }
+
+    private CommandResult closeRound(Map<String, Object> args, long seq) {
+        String roundId = id(args.get("roundId"), "round id");
+        publishRanking(state.close(roundId, seq));
+        return CommandResult.done("round " + roundId + " closed", Map.of());
+    }
+
+    private void publishRanking(Journal.Entry entry) {
+        ranking.publish(entry.position(), scoring.totalsOf(state.round().id()));
+    }
+
+    private CommandResult status() {
+        EventState.EventInfo event = state.event();
+        Round round = state.round();
+        Map<String, String> data = new LinkedHashMap<>();
+        data.put("event", event == null ? "" : event.title());
+        data.put("grid", event == null ? "" : event.grid().id());
+        data.put("teams", String.valueOf(event == null ? 0 : event.teams().size()));
+        data.put("codesIssued", String.valueOf(enrollment.codesIssued()));
+        data.put("judgesEnrolled", String.valueOf(enrollment.judges().size()));
+        data.put("round", round == null ? "" : round.id());
+        data.put("roundOpen", String.valueOf(state.roundOpen()));
+        data.put("secondsLeft", String.valueOf(round == null ? 0 : round.remainingMillis(clock) / 1000));
+        if (round != null) {
+            long expected = 0;
+            for (Enrollment.Judge judge : enrollment.judges()) {
+                for (String team : round.teams()) {
+                    if (!team.equals(judge.ownTeam())) {
+                        expected++;
+                    }
+                }
+            }
+            long done = scoring.evaluationsIn(round.id());
+            data.put("evaluations", String.valueOf(done));
+            data.put("missing", String.valueOf(Math.max(0, expected - done)));
+        }
+        return CommandResult.done("status", data);
+    }
+
+    private static String id(Object value, String what) {
+        if (!(value instanceof String s) || !NAME_ID.matcher(s).matches()) {
+            throw new IllegalArgumentException(what + " must be 1 to 32 letters, digits or -");
+        }
+        return s;
+    }
+
+    private static String text(Object value, String what, int max) {
+        if (!(value instanceof String s) || s.isBlank() || s.length() > max) {
+            throw new IllegalArgumentException(what + " must be a line of 1 to " + max + " characters");
+        }
+        return s.strip();
+    }
+
+    private static int number(Object value, String what, int min, int max) {
+        if (!(value instanceof Integer n) || n < min || n > max) {
+            throw new IllegalArgumentException(what + " must be a whole number from " + min + " to " + max);
+        }
+        return n;
+    }
+}

@@ -1,0 +1,95 @@
+package tn.fss.ferforge.server.core;
+
+import java.security.KeyPair;
+import java.util.Map;
+import java.util.function.Consumer;
+import tn.fss.ferforge.common.crypto.Ed25519Keys;
+import tn.fss.ferforge.common.dto.CommandResult;
+import tn.fss.ferforge.common.dto.EnrollResult;
+import tn.fss.ferforge.common.dto.Receipt;
+import tn.fss.ferforge.common.dto.RoundView;
+import tn.fss.ferforge.common.dto.SignedCommand;
+import tn.fss.ferforge.common.dto.SignedScore;
+import tn.fss.ferforge.messaging.RankingEvent;
+
+/**
+ * The event's single entry point (design F1 to F5, F8, F10, F21). Each public method is
+ * synchronized: one lock covers every check and the change it allows, so no evaluation is
+ * accepted after the close and none is counted twice (ASVS v5.0.0-2.3.3, 2.3.4). The work is done
+ * by one class per job: {@link Enrollment}, {@link OrganizerCommands}, {@link EventState},
+ * {@link Scoring} and {@link Ranking}, which are only reached through this lock.
+ *
+ * <p>Every change is written to the record before it is applied, and the whole state is rebuilt
+ * from the record at start, so a restart forgets nothing. Record entries: {@code organizer-enrolled},
+ * {@code event-created}, {@code code-issued}, {@code code-revoked}, {@code judge-enrolled},
+ * {@code team-on-time}, {@code round-opened}, {@code round-extended}, {@code round-closed},
+ * {@code round-resumed}, {@code score}.
+ */
+public final class Engine {
+
+    private final Journal journal;
+    private final String serverPublicKey;
+    private final Enrollment enrollment;
+    private final EventState state;
+    private final Scoring scoring;
+    private final OrganizerCommands commands;
+
+    public Engine(Journal journal, FeedbackStore feedback, Clock clock, KeyPair serverKeys, String organizerCodeHash,
+                  Consumer<RankingEvent> publisher) {
+        RecordWriter record = new RecordWriter(journal, clock);
+        this.journal = journal;
+        this.serverPublicKey = Ed25519Keys.encodePublic(serverKeys.getPublic());
+        this.enrollment = new Enrollment(record, clock, organizerCodeHash);
+        this.state = new EventState(record, clock);
+        Ranking ranking = new Ranking(state, publisher);
+        this.scoring = new Scoring(record, feedback, clock, serverKeys.getPrivate(), state, enrollment, ranking);
+        this.commands = new OrganizerCommands(enrollment, state, scoring, ranking, clock);
+        replay();
+    }
+
+    public synchronized EnrollResult enrollOrganizer(String code, String publicKey, String host) {
+        return enrollment.enrollOrganizer(code, publicKey, host);
+    }
+
+    public synchronized EnrollResult enrollJudge(String code, String publicKey, String host) {
+        return enrollment.enrollJudge(code, publicKey, host);
+    }
+
+    public synchronized CommandResult run(SignedCommand command) {
+        return commands.run(command);
+    }
+
+    public synchronized Receipt submit(SignedScore score) {
+        return scoring.submit(score);
+    }
+
+    public synchronized RoundView roundView() {
+        return state.view(serverPublicKey);
+    }
+
+    /** Rebuilds the whole state from the record; the record is the only source of truth. */
+    private void replay() {
+        for (Journal.Entry e : journal.entries()) {
+            Map<String, Object> p = e.payload();
+            state.noteTime(e.serverMillis());
+            if (p.get("seq") instanceof Number n) {
+                commands.noteSeq(n.longValue());
+            }
+            switch (e.type()) {
+                case "organizer-enrolled" -> enrollment.replayOrganizer(p);
+                case "event-created" -> state.replayEventCreated(p);
+                case "code-issued" -> enrollment.replayIssued(p);
+                case "code-revoked" -> enrollment.replayRevoked(p);
+                case "judge-enrolled" -> enrollment.replayEnrolled(p);
+                case "team-on-time" -> state.replayTeamOnTime(p);
+                case "round-opened" -> state.replayRoundOpened(p);
+                case "round-extended" -> state.replayRoundExtended(p);
+                case "round-closed" -> state.replayRoundClosed();
+                case "round-resumed" -> { } // informative: the time left is always computed from the opening
+                case "score" -> scoring.replay(p, e);
+                default -> throw new IllegalStateException("unknown record type " + e.type() + " at position " + e.position());
+            }
+        }
+        state.finishReplay();
+    }
+}

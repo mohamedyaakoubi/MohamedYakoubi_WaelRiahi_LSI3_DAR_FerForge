@@ -43,6 +43,25 @@ class RoundTest {
     }
 
     @Test
+    void anExtensionAddsTimeAndACloseEndsTheRoundAtOnce() {
+        round.extend(60);
+        assertEquals(660_000, round.remainingMillis(clock));
+        round.close();
+        assertFalse(round.isOpen(clock));
+        assertEquals(0, round.remainingMillis(clock));
+    }
+
+    @Test
+    void aResumedRoundRunsForWhatWasLeftWithTheSameNonce() {
+        Round resumed = Round.resume("R1", List.of("team-A"), 30_000, round.nonce(), clock);
+        assertTrue(resumed.isOpen(clock));
+        assertEquals(round.nonce(), resumed.nonce());
+        clock.advanceSeconds(30);
+        assertFalse(resumed.isOpen(clock));
+        assertFalse(Round.resume("R1", List.of("team-A"), -5, "n", clock).isOpen(clock));
+    }
+
+    @Test
     void eachRoundHasItsOwnNonce() {
         Round other = Round.open("R1", List.of("team-A"), 600, clock);
         assertFalse(round.nonce().equals(other.nonce()));

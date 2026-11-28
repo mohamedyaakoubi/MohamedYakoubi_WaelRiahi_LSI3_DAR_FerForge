@@ -9,24 +9,25 @@ import java.util.Hashtable;
 import javax.naming.Context;
 import javax.naming.InitialContext;
 import org.apache.activemq.broker.BrokerService;
-import tn.fss.ferforge.common.crypto.Ed25519Keys;
 import tn.fss.ferforge.common.crypto.Fingerprints;
+import tn.fss.ferforge.common.rmi.OrganizerService;
 import tn.fss.ferforge.common.rmi.ScoreService;
 import tn.fss.ferforge.common.security.SerialFilters;
 import tn.fss.ferforge.messaging.EventPublisher;
 import tn.fss.ferforge.messaging.Topics;
 import tn.fss.ferforge.server.core.Clock;
+import tn.fss.ferforge.server.core.Engine;
+import tn.fss.ferforge.server.core.FeedbackStore;
 import tn.fss.ferforge.server.core.Journal;
-import tn.fss.ferforge.server.core.JudgeRegistry;
-import tn.fss.ferforge.server.core.Round;
-import tn.fss.ferforge.server.core.Scoring;
 import tn.fss.ferforge.server.core.ServerKeys;
+import tn.fss.ferforge.server.rmi.OrganizerServiceImpl;
 import tn.fss.ferforge.server.rmi.ScoreServiceImpl;
 
 /**
- * Starts the score server: an embedded ActiveMQ broker (as in the course's TP7), the record, the
- * RMI registry, and the score service bound under its JNDI name. The deserialization allow-list is
- * in place before any network code runs (threat model T1).
+ * Starts the score server: an embedded ActiveMQ broker (as in the course's TP7), the record and the
+ * feedback store, the RMI registry, and two remote services bound under their JNDI names: the
+ * judges' one and the organizer's one (threat model T15). The deserialization allow-list is in place
+ * before any network code runs (threat model T1).
  *
  * <p>This class only wires the parts together. Its rules live in the classes it starts, which have
  * their own unit tests; the wiring itself is tested end to end by {@code WalkingSkeletonTest}.
@@ -36,18 +37,23 @@ public final class FerForgeServer implements AutoCloseable {
     private final BrokerService broker;
     private final EventPublisher publisher;
     private final Journal journal;
+    private final FeedbackStore feedback;
     private final Registry registry;
-    private final ScoreServiceImpl service;
+    private final ScoreServiceImpl scoreService;
+    private final OrganizerServiceImpl organizerService;
     private final String brokerUrl;
     private final int registryPort;
 
-    private FerForgeServer(BrokerService broker, EventPublisher publisher, Journal journal, Registry registry,
-                           ScoreServiceImpl service, String brokerUrl, int registryPort) {
+    private FerForgeServer(BrokerService broker, EventPublisher publisher, Journal journal, FeedbackStore feedback,
+                           Registry registry, ScoreServiceImpl scoreService, OrganizerServiceImpl organizerService,
+                           String brokerUrl, int registryPort) {
         this.broker = broker;
         this.publisher = publisher;
         this.journal = journal;
+        this.feedback = feedback;
         this.registry = registry;
-        this.service = service;
+        this.scoreService = scoreService;
+        this.organizerService = organizerService;
         this.brokerUrl = brokerUrl;
         this.registryPort = registryPort;
     }
@@ -66,30 +72,31 @@ public final class FerForgeServer implements AutoCloseable {
 
         EventPublisher publisher = new EventPublisher(brokerUrl);
         Journal journal = Journal.open(config.dataDir().resolve("journal.jsonl"));
+        FeedbackStore feedback = FeedbackStore.open(config.dataDir().resolve("feedback.jsonl"));
         KeyPair serverKeys = ServerKeys.loadOrCreate(config.dataDir());
-        Round round = Round.open(config.roundId(), config.teams(), config.roundSeconds(), clock);
-        JudgeRegistry judges = new JudgeRegistry(config.enrollmentCodes());
-        Scoring scoring = new Scoring(round, judges, journal, clock, serverKeys.getPrivate(), event -> {
+        Engine engine = new Engine(journal, feedback, clock, serverKeys, config.organizerCodeHash(), event -> {
             try {
                 publisher.publish(Topics.RANKING, event.toJson());
             } catch (Exception e) {
                 throw new IllegalStateException("publish failed", e);
             }
         });
-        String serverPublic = Ed25519Keys.encodePublic(serverKeys.getPublic());
-        ScoreServiceImpl service = new ScoreServiceImpl(config.objectPort(), round, judges, scoring, clock, serverPublic);
+        ScoreServiceImpl scoreService = new ScoreServiceImpl(config.objectPort(), engine);
+        OrganizerServiceImpl organizerService = new OrganizerServiceImpl(config.objectPort(), engine);
 
         Registry registry = LocateRegistry.createRegistry(config.registryPort());
         int registryPort = config.registryPort();
         Context context = jndi(registryPort);
-        context.rebind(ScoreService.JNDI_NAME, service);
+        context.rebind(ScoreService.JNDI_NAME, scoreService);
+        context.rebind(OrganizerService.JNDI_NAME, organizerService);
         context.close();
 
-        System.out.printf("Fer forge server ready: RMI registry port %d, service port %d, broker %s, round %s (%d teams, %d s), "
+        System.out.printf("Fer forge server ready: RMI registry port %d, service port %d, broker %s, "
                         + "record has %d entries, server key fingerprint %s%n",
-                registryPort, config.objectPort(), brokerUrl, round.id(), round.teams().size(), config.roundSeconds(),
-                journal.size(), Fingerprints.sha256Hex(serverKeys.getPublic().getEncoded()).substring(0, 16));
-        return new FerForgeServer(broker, publisher, journal, registry, service, brokerUrl, registryPort);
+                registryPort, config.objectPort(), brokerUrl, journal.size(),
+                Fingerprints.sha256Hex(serverKeys.getPublic().getEncoded()).substring(0, 16));
+        return new FerForgeServer(broker, publisher, journal, feedback, registry, scoreService, organizerService,
+                brokerUrl, registryPort);
     }
 
     /** JNDI over the RMI registry, as in the course's TP5. */
@@ -114,10 +121,12 @@ public final class FerForgeServer implements AutoCloseable {
 
     @Override
     public void close() throws Exception {
-        UnicastRemoteObject.unexportObject(service, true);
+        UnicastRemoteObject.unexportObject(scoreService, true);
+        UnicastRemoteObject.unexportObject(organizerService, true);
         UnicastRemoteObject.unexportObject(registry, true);
         publisher.close();
         journal.close();
+        feedback.close();
         broker.stop();
         broker.waitUntilStopped();
     }
