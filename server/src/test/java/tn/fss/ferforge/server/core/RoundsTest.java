@@ -12,6 +12,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tn.fss.ferforge.common.dto.RoundView;
+import tn.fss.ferforge.common.dto.SignedScore;
+import tn.fss.ferforge.common.score.ScorePayload;
 
 /** F1, ADR 0006 and threat model T8, T10, T30: rounds opened, extended and closed by the organizer, across restarts. */
 class RoundsTest {
@@ -123,5 +125,39 @@ class RoundsTest {
         assertFalse(f.engine.roundView().open());
         assertEquals("R1", f.engine.roundView().roundId());
         assertTrue(f.command("open-round", Map.of("roundId", "R2", "durationSeconds", 60)).ok());
+    }
+
+    // ------------------------------------------------------------------ cases mutation testing found untested
+
+    @Test
+    void onlyTheOpenRoundCanBeExtendedOrClosed() {
+        assertEquals("round R1 is not open", f.command("close-round", Map.of("roundId", "R1")).message());
+        f.openRound("R1", 600);
+        assertEquals("round R9 is not open",
+                f.command("extend-round", Map.of("roundId", "R9", "extraSeconds", 60, "reason", "wrong id")).message());
+        assertEquals("round R9 is not open", f.command("close-round", Map.of("roundId", "R9")).message());
+        assertTrue(f.engine.roundView().open());
+        assertTrue(f.command("close-round", Map.of("roundId", "R1")).ok());
+        assertEquals("round R1 is not open", f.command("close-round", Map.of("roundId", "R1")).message());
+        assertEquals("round R1 is not open",
+                f.command("extend-round", Map.of("roundId", "R1", "extraSeconds", 60, "reason", "too late")).message());
+    }
+
+    @Test
+    void noEvaluationIsTakenBeforeTheFirstRound() {
+        KeyPair judge = f.judge("judge-1");
+        SignedScore early = ScorePayload.sign(judge.getPrivate(), "s-1", "R1", "team-a", "judge-1",
+                EngineFixture.middleMarks(), EngineFixture.goodWords(), "no-nonce-yet");
+        assertEquals("no round open", f.engine.submit(early).reason());
+    }
+
+    // ------------------------------------------------------------------ marking a team on time before the first round
+
+    @Test
+    void aLateTeamCanBeMarkedOnTimeBeforeTheFirstRound() {
+        assertTrue(f.command("set-on-time", Map.of("teamId", "team-c", "onTime", true)).ok());
+        assertTrue(f.published.isEmpty(), "no round yet, so no ranking to show");
+        f.openRound("R1", 600);
+        assertEquals(10, EngineFixture.row(f.lastRanking(), "team-c").averageTenths());
     }
 }

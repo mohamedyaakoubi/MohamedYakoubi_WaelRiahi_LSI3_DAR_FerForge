@@ -221,8 +221,12 @@ final class OrganizerCommands {
         return CommandResult.done("round " + roundId + " closed", Map.of());
     }
 
+    /** Before the first round there is no ranking to show; the change is recorded all the same. */
     private void publishRanking(Journal.Entry entry) {
-        ranking.publish(entry.position(), scoring.totalsOf(state.round().id()));
+        Round round = state.round();
+        if (round != null) {
+            ranking.publish(entry.position(), scoring.totalsOf(round.id()));
+        }
     }
 
     private CommandResult status() {

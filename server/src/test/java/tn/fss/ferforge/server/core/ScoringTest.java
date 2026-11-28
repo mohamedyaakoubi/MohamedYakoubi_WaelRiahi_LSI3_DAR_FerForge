@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -210,5 +211,42 @@ class ScoringTest {
         f.engine.submit(eval("s-1", "team-a"));
         Journal.Entry last = f.journal.entries().get(f.journal.size() - 1);
         assertEquals(last.position() + 1, f.lastRanking().seq());
+    }
+
+    // ------------------------------------------------------------------ cases mutation testing found untested
+
+    private int sent;
+
+    private Receipt submit(Map<String, Integer> marks, Feedback words) {
+        return f.engine.submit(f.evaluation(judge1, "judge-1", "s-" + ++sent, "team-a", marks, words));
+    }
+
+    @Test
+    void anEvaluationMayCarry64MarksCommentsAndBoxesButNotOneMore() {
+        Map<String, Integer> marks = new HashMap<>(EngineFixture.middleMarks());
+        Map<String, String> comments = new HashMap<>();
+        Map<String, String> boxes = new HashMap<>();
+        for (int i = 0; marks.size() < Scoring.MAX_MARKS; i++) {
+            marks.put("extra-" + i, 5);
+        }
+        for (int i = 0; i < Scoring.MAX_MARKS; i++) {
+            comments.put("note-" + i, "A comment.");
+            boxes.put("box-" + i, "A good reason.");
+        }
+        Feedback words = EngineFixture.goodWords();
+        // at the limit the evaluation is read, and refused only for what it says
+        assertTrue(submit(marks, words).reason().startsWith("unknown criterion extra-"));
+        assertEquals("comment for an unknown criterion",
+                submit(EngineFixture.middleMarks(), new Feedback(comments, words.works(), words.improve(), Map.of())).reason());
+        assertTrue(submit(EngineFixture.middleMarks(), new Feedback(Map.of(), words.works(), words.improve(), boxes))
+                .reason().startsWith("unknown bonus box box-"));
+        marks.put("one-more", 5);
+        comments.put("one-more", "A comment.");
+        boxes.put("one-more", "A good reason.");
+        assertEquals("malformed score", submit(marks, words).reason());
+        assertEquals("malformed score",
+                submit(EngineFixture.middleMarks(), new Feedback(comments, words.works(), words.improve(), Map.of())).reason());
+        assertEquals("malformed score",
+                submit(EngineFixture.middleMarks(), new Feedback(Map.of(), words.works(), words.improve(), boxes)).reason());
     }
 }

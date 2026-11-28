@@ -1,6 +1,8 @@
 package tn.fss.ferforge.server.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
 import java.util.Optional;
@@ -89,5 +91,44 @@ class EvaluationRulesTest {
                 EvaluationRules.check(PEER, evaluation(marks, new Feedback(Map.of(), "w ".repeat(1001), IMPROVE, Map.of()))));
         assertEquals(Optional.empty(), EvaluationRules.check(PEER, evaluation(marks,
                 new Feedback(Map.of(), WORKS + "\nSecond line, still fine.", IMPROVE, Map.of()))));
+    }
+
+    // ------------------------------------------------------------------ cases mutation testing found untested
+
+    private static Optional<String> justified(Map<String, Integer> marks, String why) {
+        return EvaluationRules.check(PEER, evaluation(marks, new Feedback(Map.of(), WORKS, IMPROVE, Map.of("extra", why))));
+    }
+
+    @Test
+    void textLimitsAreExactAtTheirBoundaries() {
+        var marks = EngineFixture.middleMarks();
+        String comment = "the comment for idea is too long or has control characters";
+        assertEquals(Optional.empty(), check(marks, Map.of("idea", "w".repeat(EvaluationRules.MAX_COMMENT))));
+        assertEquals(Optional.of(comment), check(marks, Map.of("idea", "w".repeat(EvaluationRules.MAX_COMMENT + 1))));
+        String works = WORKS + " " + "x".repeat(EvaluationRules.MAX_FINAL_PART - WORKS.length() - 1);
+        assertEquals(Optional.empty(), EvaluationRules.check(PEER, evaluation(marks, new Feedback(Map.of(), works, IMPROVE, Map.of()))));
+        assertEquals(Optional.of("the final comment is too long or has control characters"),
+                EvaluationRules.check(PEER, evaluation(marks, new Feedback(Map.of(), works + "x", IMPROVE, Map.of()))));
+        String justify = "justify the bonus box extra in one line of 10 to 200 characters";
+        assertEquals(Optional.empty(), justified(marks, "Docker ok.")); // 10 characters
+        assertEquals(Optional.of(justify), justified(marks, "Docker ok")); // 9
+        assertEquals(Optional.of(justify), justified(marks, "   Docker ok   ")); // 9 once trimmed
+        assertEquals(Optional.empty(), justified(marks, "y".repeat(EvaluationRules.MAX_JUSTIFICATION)));
+        assertEquals(Optional.of(justify), justified(marks, "y".repeat(EvaluationRules.MAX_JUSTIFICATION + 1)));
+    }
+
+    @Test
+    void aSentenceNeedsEnoughCharactersAndEnoughWordsWithLetters() {
+        assertTrue(EvaluationRules.isSentence("Abc def gh", 3, 10)); // exactly 10 characters, 3 words
+        assertFalse(EvaluationRules.isSentence("Abc def g", 3, 10)); // 9 characters
+        assertTrue(EvaluationRules.isSentence("Ones twos three four", 4, 20)); // exactly 20 characters, 4 words
+        assertFalse(EvaluationRules.isSentence("Supercalifragilisticexpialidocious", 4, 20)); // long, but one word
+        assertFalse(EvaluationRules.isSentence("Ones twos three 1234", 4, 20)); // a number is not a word
+    }
+
+    @Test
+    void aCommentForAnUnknownCriterionIsRefused() {
+        assertEquals(Optional.of("comment for an unknown criterion"),
+                check(EngineFixture.middleMarks(), Map.of("design", "A comment on nothing the grid scores.")));
     }
 }

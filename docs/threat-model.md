@@ -86,6 +86,7 @@ What can go wrong at each remote call or message, the effect, and the defence. E
 | The round closes while a judge fills in the form | The judge thinks the evaluation counts | The server refuses it ("round closed"); the app shows the server's countdown before | `ScoringTest` (refusal); S3 (app warning) |
 | The organizer sends a broken grid | Judges get a form that cannot be filled, or totals are wrong | The grid is checked when the event is created (ids unique, maximums positive, step dividing the maximum) and refused with the exact problem | `GridsTest` |
 | The organizer opens a round while another one is open | Two deadlines at once; scores in the wrong round | One round at a time; the second opening is refused | `RoundsTest` |
+| A command fails after its change is written to the record (for example, marking a team on time before the first round) | The organizer is told the command failed, yet the record changed, and each retry writes the change again | Every command checks its arguments before it writes; after the write nothing can fail (with no round yet, no ranking is published) | `RoundsTest` |
 
 ## 4d. ASVS 5.0.0 requirements checked in slice S2
 

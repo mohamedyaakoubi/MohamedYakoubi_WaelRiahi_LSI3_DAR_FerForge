@@ -2,10 +2,12 @@ package tn.fss.ferforge.server.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.security.KeyPair;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -15,8 +17,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tn.fss.ferforge.common.crypto.Ed25519Keys;
 import tn.fss.ferforge.common.dto.CommandResult;
+import tn.fss.ferforge.common.dto.RoundView;
 import tn.fss.ferforge.common.dto.SignedCommand;
 import tn.fss.ferforge.common.score.CommandPayload;
+import tn.fss.ferforge.messaging.RankingEvent;
 
 /** F1 and threat model T11, T15, T24 (ASVS v5.0.0-6.3.2, 8.2.1, 8.3.1): only the organizer runs the event. */
 class OrganizerTest {
@@ -155,5 +159,158 @@ class OrganizerTest {
         assertEquals("team name must be a line of 1 to 80 characters", f.command("create-event", Map.of("eventId", "e1",
                 "title", "Peer review", "teams", List.of(Map.of("id", "team-a", "name", "Team\nA")),
                 "grid", EngineFixture.peerGrid())).message());
+    }
+
+    // ------------------------------------------------------------------ cases mutation testing found untested
+
+    @Test
+    void theOrganizerCodeIsRateLimitedAndNeedsAValidKey() {
+        String key = EngineFixture.pub(f.organizer);
+        assertEquals("invalid public key", f.engine.enrollOrganizer(EngineFixture.ORGANIZER_CODE, "not-a-key", "host-a").reason());
+        for (int i = 0; i < Enrollment.MAX_FAILED_PER_MINUTE; i++) {
+            assertEquals("unknown or used code", f.engine.enrollOrganizer("WRONG-" + i, key, "host-a").reason());
+        }
+        assertEquals("too many failed attempts; wait a minute",
+                f.engine.enrollOrganizer(EngineFixture.ORGANIZER_CODE, key, "host-a").reason());
+        assertTrue(f.engine.enrollOrganizer(EngineFixture.ORGANIZER_CODE, key, "host-b").accepted());
+    }
+
+    @Test
+    void anOnTimeChangeSurvivesARestart() throws Exception {
+        f.organizer().event(EngineFixture.peerGrid());
+        f.openRound("R1", 600);
+        assertTrue(f.command("set-on-time", Map.of("teamId", "team-c", "onTime", true)).ok());
+        f.restart();
+        assertTrue(f.command("close-round", Map.of("roundId", "R1")).ok());
+        assertEquals(10, EngineFixture.row(f.lastRanking(), "team-c").averageTenths());
+    }
+
+    @Test
+    void theLastCommandSentAgainAfterARestartIsNamedAsAlreadyApplied() throws Exception {
+        f.organizer().event(EngineFixture.peerGrid());
+        SignedCommand open = CommandPayload.sign(f.organizer.getPrivate(), "open-round",
+                Map.of("roundId", "R1", "durationSeconds", 600), ++f.seq);
+        assertTrue(f.engine.run(open).ok());
+        f.restart();
+        assertEquals("command already applied before the restart", f.engine.run(open).message());
+        SignedCommand older = CommandPayload.sign(f.organizer.getPrivate(), "status", Map.of(), f.seq - 1);
+        assertEquals("command number already used", f.engine.run(older).message());
+    }
+
+    @Test
+    void argumentsMayBe200000CharactersAndNotOneMore() {
+        f.organizer();
+        String pad = "x".repeat(200_000 - "{\"pad\":\"\"}".length());
+        assertTrue(f.engine.run(CommandPayloadForTests.signRaw(f.organizer, "status", "{\"pad\":\"" + pad + "\"}", ++f.seq)).ok());
+        assertEquals("malformed command",
+                f.engine.run(CommandPayloadForTests.signRaw(f.organizer, "status", "{\"pad\":\"" + pad + "x\"}", ++f.seq)).message());
+    }
+
+    @Test
+    void anEventHoldsAtMost200Teams() {
+        f.organizer();
+        List<Map<String, Object>> teams = new ArrayList<>();
+        for (int i = 0; i < 201; i++) {
+            teams.add(Map.of("id", "t-" + i, "name", "Team " + i));
+        }
+        assertEquals("teams must be a list of 1 to 200 teams", f.command("create-event",
+                Map.of("eventId", "e1", "title", "T", "teams", teams, "grid", EngineFixture.peerGrid())).message());
+        assertTrue(f.command("create-event", Map.of("eventId", "e1", "title", "T", "teams", teams.subList(0, 200),
+                "grid", EngineFixture.peerGrid())).ok());
+    }
+
+    @Test
+    void oneCommandIssuesAtMost200Codes() {
+        f.organizer().event(EngineFixture.peerGrid());
+        List<Map<String, Object>> judges = new ArrayList<>();
+        for (int i = 0; i < 201; i++) {
+            judges.add(Map.of("judgeId", "j-" + i));
+        }
+        assertEquals("judges must be a list of 1 to 200 judges", f.command("issue-codes", Map.of("judges", judges)).message());
+        assertEquals("200 codes issued, valid 24 h; they are shown only now",
+                f.command("issue-codes", Map.of("judges", judges.subList(0, 200))).message());
+    }
+
+    @Test
+    void textAndNumberLimitsAreExact() {
+        f.organizer();
+        assertEquals("title must be a line of 1 to 120 characters", f.command("create-event", Map.of("eventId", "e1",
+                "title", "t".repeat(121), "teams", EngineFixture.teams(), "grid", EngineFixture.peerGrid())).message());
+        assertTrue(f.command("create-event", Map.of("eventId", "e1", "title", "t".repeat(120), "teams", EngineFixture.teams(),
+                "grid", EngineFixture.peerGrid())).ok());
+        String range = "duration in seconds must be a whole number from 10 to 86400";
+        assertEquals(range, f.command("open-round", Map.of("roundId", "R1", "durationSeconds", 9)).message());
+        assertEquals(range, f.command("open-round", Map.of("roundId", "R1", "durationSeconds", 86_401)).message());
+        assertTrue(f.command("open-round", Map.of("roundId", "R1", "durationSeconds", 10)).ok());
+        assertTrue(f.command("close-round", Map.of("roundId", "R1")).ok());
+        assertTrue(f.command("open-round", Map.of("roundId", "R2", "durationSeconds", 86_400)).ok());
+    }
+
+    @Test
+    void statusBeforeAnyEventIsEmptyButValid() {
+        f.organizer();
+        Map<String, String> status = f.command("status", Map.of()).data();
+        assertEquals("", status.get("event"));
+        assertEquals("", status.get("grid"));
+        assertEquals("0", status.get("teams"));
+        assertEquals("", status.get("round"));
+        assertEquals("false", status.get("roundOpen"));
+        assertEquals("0", status.get("secondsLeft"));
+        assertFalse(status.containsKey("missing"));
+    }
+
+    @Test
+    void statusCountsOnlyTheCurrentRoundAndLeavesOutOwnTeams() {
+        f.organizer().event(EngineFixture.peerGrid());
+        KeyPair judge1 = f.judge("judge-1");
+        f.enroll("peer-1", f.issueWithOwnTeam("peer-1", "team-a"));
+        f.openRound("R1", 600);
+        f.engine.submit(f.evaluation(judge1, "judge-1", "s-1", "team-a", EngineFixture.middleMarks(), EngineFixture.goodWords()));
+        assertTrue(f.command("close-round", Map.of("roundId", "R1")).ok());
+        f.openRound("R2", 600);
+        f.clock.advanceSeconds(100);
+        Map<String, String> status = f.command("status", Map.of()).data();
+        assertEquals("test-peer", status.get("grid"));
+        assertEquals("3", status.get("teams"));
+        assertEquals("2", status.get("codesIssued"));
+        assertEquals("0", status.get("evaluations")); // the evaluation of R1 does not count in R2
+        assertEquals("5", status.get("missing")); // judge-1 owes 3 teams, peer-1 owes 2 (not their own)
+        assertEquals("500", status.get("secondsLeft"));
+    }
+
+    @Test
+    void beforeAnyEventJudgesSeeNoRoundAndNoGrid() {
+        RoundView view = f.engine.roundView();
+        assertEquals("", view.roundId());
+        assertFalse(view.open());
+        assertNull(view.grid());
+        assertTrue(view.teams().isEmpty());
+    }
+
+    @Test
+    void openingClosingAndLatenessRepublishTheRanking() {
+        f.organizer().event(EngineFixture.peerGrid());
+        f.openRound("R1", 600);
+        RankingEvent opened = f.lastRanking();
+        assertEquals("R1", opened.roundId());
+        assertEquals(10, EngineFixture.row(opened, "team-a").averageTenths()); // only the deadline point so far
+        assertEquals(0, EngineFixture.row(opened, "team-c").averageTenths()); // late: no deadline point
+        assertEquals("team-c is on time", f.command("set-on-time", Map.of("teamId", "team-c", "onTime", true)).message());
+        assertEquals(10, EngineFixture.row(f.lastRanking(), "team-c").averageTenths());
+        int published = f.published.size();
+        assertTrue(f.command("close-round", Map.of("roundId", "R1")).ok());
+        assertEquals(published + 1, f.published.size());
+        assertEquals(f.journal.entries().get(f.journal.size() - 1).position() + 1, f.lastRanking().seq());
+    }
+
+    @Test
+    void lateTeamsAreNamedByAKnownIdAndAYesOrNo() {
+        f.organizer().event(EngineFixture.peerGrid());
+        f.openRound("R1", 600);
+        String wanted = "give a known team id and onTime true or false";
+        assertEquals(wanted, f.command("set-on-time", Map.of("teamId", "team-z", "onTime", true)).message());
+        assertEquals(wanted, f.command("set-on-time", Map.of("teamId", "team-a", "onTime", "yes")).message());
+        assertEquals("team-a is late", f.command("set-on-time", Map.of("teamId", "team-a", "onTime", false)).message());
+        assertEquals(0, EngineFixture.row(f.lastRanking(), "team-a").averageTenths());
     }
 }
