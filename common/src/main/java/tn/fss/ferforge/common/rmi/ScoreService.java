@@ -9,7 +9,9 @@ import tn.fss.ferforge.common.dto.SignedScore;
 
 /**
  * The remote interface judges' apps call (design section 6). Refusals are answers, not
- * exceptions, so that only plain value types cross the network (threat model T1).
+ * exceptions, so that only plain value types cross the network (threat model T1). Enrollment takes
+ * no name: names never reach the server, so the record holds only the organizer's pseudonymous
+ * judge ids (threat model T11).
  */
 public interface ScoreService extends Remote {
 
@@ -18,7 +20,7 @@ public interface ScoreService extends Remote {
 
     RoundView currentRound() throws RemoteException;
 
-    EnrollResult enroll(String enrollmentCode, String publicKeyBase64, String displayName) throws RemoteException;
+    EnrollResult enroll(String enrollmentCode, String publicKeyBase64) throws RemoteException;
 
     Receipt submit(SignedScore score) throws RemoteException;
 }

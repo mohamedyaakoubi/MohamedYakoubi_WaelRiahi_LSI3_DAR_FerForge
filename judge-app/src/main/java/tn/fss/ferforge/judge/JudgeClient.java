@@ -1,19 +1,21 @@
 package tn.fss.ferforge.judge;
 
 import java.util.Hashtable;
+import java.util.Map;
 import java.util.UUID;
 import javax.naming.Context;
 import javax.naming.InitialContext;
 import tn.fss.ferforge.common.crypto.ClientIdentity;
 import tn.fss.ferforge.common.crypto.Ed25519Keys;
 import tn.fss.ferforge.common.dto.EnrollResult;
+import tn.fss.ferforge.common.dto.Feedback;
 import tn.fss.ferforge.common.dto.Receipt;
 import tn.fss.ferforge.common.dto.RoundView;
 import tn.fss.ferforge.common.dto.SignedScore;
 import tn.fss.ferforge.common.rmi.ScoreService;
 import tn.fss.ferforge.common.score.ScorePayload;
 
-/** Talks to the score server: JNDI lookup, enrollment, signed scores, receipt checks (design F18). */
+/** Talks to the score server: JNDI lookup, enrollment, signed evaluations, receipt checks (design F18). */
 public final class JudgeClient {
 
     /** The outcome of one send, with the time the call took (for the delay measurements of N1). */
@@ -40,8 +42,9 @@ public final class JudgeClient {
         }
     }
 
-    public EnrollResult enroll(String code, String displayName) throws Exception {
-        EnrollResult result = service.enroll(code, identity.publicKeyBase64(), displayName);
+    /** Binds this laptop's public key to the judge id behind the one-time code; no name is sent. */
+    public EnrollResult enroll(String code) throws Exception {
+        EnrollResult result = service.enroll(code, identity.publicKeyBase64());
         if (result.accepted()) {
             identity.rememberId(result.judgeId());
         }
@@ -52,11 +55,12 @@ public final class JudgeClient {
         return service.currentRound();
     }
 
-    public SendResult send(String teamId, int tenths) throws Exception {
+    /** Signs and sends one evaluation for the current round; the receipt is checked against the server key. */
+    public SendResult send(String teamId, Map<String, Integer> marks, Feedback words) throws Exception {
         String judgeId = identity.id().orElseThrow(() -> new IllegalStateException("enroll first"));
         RoundView round = service.currentRound();
         SignedScore score = ScorePayload.sign(identity.privateKey(), UUID.randomUUID().toString(), round.roundId(), teamId,
-                judgeId, tenths, round.nonce());
+                judgeId, marks, words, round.nonce());
         long start = System.nanoTime();
         Receipt receipt = service.submit(score);
         long millis = (System.nanoTime() - start) / 1_000_000L;
