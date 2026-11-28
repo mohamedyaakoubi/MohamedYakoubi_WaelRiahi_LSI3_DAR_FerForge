@@ -1,0 +1,11 @@
+{
+  "eventId": "demo-peer-review",
+  "title": "Peer review demo: four projects of the course",
+  "teams": [
+    {"id": "team-01", "name": "Distributed chat", "onTime": true},
+    {"id": "team-02", "name": "Room booking system", "onTime": true},
+    {"id": "team-03", "name": "Network monitoring", "onTime": false},
+    {"id": "team-04", "name": "Multiplayer serious game", "onTime": true}
+  ],
+  "grid": "../grids/peer-review-dar-2026.json"
+}

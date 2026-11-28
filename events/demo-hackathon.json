@@ -1,0 +1,11 @@
+{
+  "eventId": "demo-hackathon",
+  "title": "Hackathon demo: four teams before a jury",
+  "teams": [
+    {"id": "team-a", "name": "Team Atlas", "onTime": true},
+    {"id": "team-b", "name": "Team Bastion", "onTime": true},
+    {"id": "team-c", "name": "Team Cedar", "onTime": true},
+    {"id": "team-d", "name": "Team Delta", "onTime": true}
+  ],
+  "grid": "../grids/hackathon-jury.json"
+}

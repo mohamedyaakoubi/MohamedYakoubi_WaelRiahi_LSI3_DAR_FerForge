@@ -1,0 +1,76 @@
+package tn.fss.ferforge.organizer;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** F1: what each command line sends, and where codes go (never to the screen; T16). */
+class OrganizerCliTest {
+
+    @TempDir
+    Path dir;
+
+    @Test
+    void roundCommandsCarryTheirArguments() throws Exception {
+        var open = OrganizerCli.parse(new String[] {"open-round", "R1", "600", "team-01", "team-02"});
+        assertEquals("open-round", open.command());
+        assertEquals(Map.of("roundId", "R1", "durationSeconds", 600, "teams", List.of("team-01", "team-02")), open.arguments());
+        assertNull(open.codesFile());
+        var extend = OrganizerCli.parse(new String[] {"extend-round", "R1", "120", "network", "cut", "in", "room", "2"});
+        assertEquals(Map.of("roundId", "R1", "extraSeconds", 120, "reason", "network cut in room 2"), extend.arguments());
+        assertEquals(Map.of("roundId", "R1"), OrganizerCli.parse(new String[] {"close-round", "R1"}).arguments());
+        assertEquals(Map.of("teamId", "team-03", "onTime", false),
+                OrganizerCli.parse(new String[] {"set-on-time", "team-03", "false"}).arguments());
+        assertEquals(Map.of(), OrganizerCli.parse(new String[] {"status"}).arguments());
+    }
+
+    @Test
+    void issueCodesTakesOwnTeamsAndAValidity() throws Exception {
+        var request = OrganizerCli.parse(new String[] {"issue-codes", "codes.csv", "--hours", "48", "rev-1:team-01", "judge-1"});
+        assertEquals(Path.of("codes.csv"), request.codesFile());
+        assertEquals(48, request.arguments().get("validityHours"));
+        assertEquals(List.of(Map.of("judgeId", "rev-1", "ownTeam", "team-01"), Map.of("judgeId", "judge-1")),
+                request.arguments().get("judges"));
+        assertEquals(24, OrganizerCli.parse(new String[] {"issue-codes", "c.csv", "judge-1"}).arguments().get("validityHours"));
+    }
+
+    @Test
+    void missingArgumentsShowTheUsage() {
+        assertEquals("usage: open-round ROUND SECONDS [TEAM...]",
+                assertThrows(IllegalArgumentException.class, () -> OrganizerCli.parse(new String[] {"open-round", "R1"})).getMessage());
+        assertEquals("unknown command delete",
+                assertThrows(IllegalArgumentException.class, () -> OrganizerCli.parse(new String[] {"delete"})).getMessage());
+    }
+
+    @Test
+    void codesGoToAFileWithOneLinePerJudge() throws Exception {
+        Path file = dir.resolve("codes.csv");
+        Map<String, Object> arguments = Map.of("judges", List.of(Map.of("judgeId", "rev-1", "ownTeam", "team-01"),
+                Map.of("judgeId", "judge-1")));
+        OrganizerCli.writeCodes(file, arguments, Map.of("rev-1", "AAAA-BBBB", "judge-1", "CCCC-DDDD"));
+        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        assertEquals("judgeId,ownTeam,code", lines.get(0));
+        assertEquals(3, lines.size());
+        assertEquals(true, lines.contains("rev-1,team-01,AAAA-BBBB"));
+        assertEquals(true, lines.contains("judge-1,,CCCC-DDDD"));
+    }
+
+    @Test
+    void theCodesFileIsReadableByItsOwnerOnly() throws Exception {
+        assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "POSIX permissions exist on Linux machines and in CI, not on Windows");
+        Path file = dir.resolve("codes.csv");
+        OrganizerCli.writeCodes(file, Map.of("judges", List.of(Map.of("judgeId", "j"))), Map.of("j", "CODE"));
+        assertEquals(PosixFilePermissions.fromString("rw-------"), Files.getPosixFilePermissions(file));
+    }
+}
