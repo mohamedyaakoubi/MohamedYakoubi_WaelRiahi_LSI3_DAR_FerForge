@@ -261,7 +261,8 @@ final class OrganizerCommands {
     }
 
     private static String text(Object value, String what, int max) {
-        if (!(value instanceof String s) || s.isBlank() || s.length() > max) {
+        if (!(value instanceof String s) || s.isBlank() || s.length() > max
+                || EvaluationRules.hasControlCharacters(s, false)) {
             throw new IllegalArgumentException(what + " must be a line of 1 to " + max + " characters");
         }
         return s.strip();

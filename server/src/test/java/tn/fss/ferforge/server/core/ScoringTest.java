@@ -138,6 +138,14 @@ class ScoringTest {
     }
 
     @Test
+    void theGridRulesApplyOnTheServer() {
+        SignedScore noComment = f.evaluation(judge1, "judge-1", "s-1", "team-a", Map.of("idea", 0, "code", 15),
+                EngineFixture.goodWords());
+        assertEquals("a comment is required for idea (a mark of 0, the full mark, or below half)",
+                f.engine.submit(noComment).reason());
+    }
+
+    @Test
     void aMalformedEvaluationIsRefusedBeforeAnyLookup() {
         String nonce = f.engine.roundView().nonce();
         byte[] sig = eval("s-1", "team-a").signature();

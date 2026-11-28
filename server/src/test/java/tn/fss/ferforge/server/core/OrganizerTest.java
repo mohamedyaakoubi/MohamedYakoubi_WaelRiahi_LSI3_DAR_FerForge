@@ -144,4 +144,16 @@ class OrganizerTest {
         Journal.Entry enrolled = f.journal.entries().stream().filter(e -> e.type().equals("judge-enrolled")).findFirst().orElseThrow();
         assertEquals(Set.of("judgeId", "publicKey", "codeHash"), enrolled.payload().keySet());
     }
+
+    // ------------------------------------------------------------------ control characters in what the organizer types
+
+    @Test
+    void aTitleOrTeamNameWithAControlCharacterIsRefused() {
+        f.organizer();
+        assertEquals("title must be a line of 1 to 120 characters", f.command("create-event", Map.of("eventId", "e1",
+                "title", "Peer review\u0007", "teams", EngineFixture.teams(), "grid", EngineFixture.peerGrid())).message());
+        assertEquals("team name must be a line of 1 to 80 characters", f.command("create-event", Map.of("eventId", "e1",
+                "title", "Peer review", "teams", List.of(Map.of("id", "team-a", "name", "Team\nA")),
+                "grid", EngineFixture.peerGrid())).message());
+    }
 }
