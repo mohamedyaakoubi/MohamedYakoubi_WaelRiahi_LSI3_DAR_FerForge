@@ -4,7 +4,7 @@ A distributed jury system for hackathons, project defences and peer reviews. Jud
 
 Mini project of the course *Développement d'applications réparties* (LSI 3, Faculté des Sciences de Sfax, 2026-2027).
 
-> Status: in progress. The walking skeleton runs: a judge signs a score, the server checks and records it over RMI, and the new ranking reaches the projector through JMS. Later slices add rounds and the grading grid, presence, the ledger anchoring, the fairness service and the public page.
+> Status: in progress. Running so far: the organizer creates an event from a grading grid, issues one-time codes and opens rounds; judges evaluate with that grid, signed, over RMI; the server applies the peer-review rules, records every change and pushes the ranking to the projector through JMS. Later slices add presence, the audit tool, the ledger anchoring, the fairness service and the public page.
 
 ## How it works, in short
 
@@ -44,46 +44,73 @@ This builds the six modules and runs every test, including one test that starts 
 
 | Module | What it is |
 |---|---|
-| `common` | Values sent over RMI, the remote interface, canonical JSON, Ed25519 signatures, the deserialization allow-list |
+| `common` | Values sent over RMI, the remote interfaces, grids, canonical JSON, Ed25519 signatures, the deserialization allow-list |
 | `messaging` | The live ranking on a JMS topic: publisher, subscriber, event format |
-| `server` | The score server: rounds, enrollment, scoring rules, the hash-chained record, RMI and JNDI, the embedded broker |
-| `judge-app` | The judge's window (JavaFX) |
-| `projector-app` | The projector's live ranking (JavaFX) |
+| `server` | The score server: enrollment, organizer commands, rounds, scoring and peer-review rules, the hash-chained record, RMI and JNDI, the embedded broker |
+| `organizer-app` | The organizer's command-line tool: event, codes, rounds, status |
+| `judge-app` | The judge's window (JavaFX), built from the round's grid |
+| `projector-app` | The room's live ranking (JavaFX) |
 | `judge-bot` | A judge without a window, for delay measurements and load tests |
 
-## Run the walking skeleton on one computer
+The folder `grids` holds grading grids (the course's peer-review grid, with the teacher's wording, and a hackathon jury grid); the folder `events` holds sample events that use them.
 
-1. Start the server. Choose an enrollment code for each judge; codes are one-time passwords, so do not reuse real ones:
+## Run it on one computer
 
-   ```
-   FERFORGE_ENROLL_CODES="judge-1:PICK-A-CODE" java -jar server/target/ferforge-server.jar
-   ```
-
-   It prints the ports it listens on and the fingerprint of its receipt key. Its record and key are kept in the folder `data`.
-
-2. Open the projector: `./mvnw -pl projector-app javafx:run`
-
-3. Open the judge app: `./mvnw -pl judge-app javafx:run`. Press **Connect**, type the enrollment code and your name, press **Enroll**, then pick a team and a mark and press **Send score**. The window shows the receipt's record position, whether the receipt's signature is genuine, and how long the call took. The projector updates at the same moment.
-
-4. Or let the bot send scores and measure the delays:
+1. Start the server with a bootstrap code for the organizer. Make one of at least 24 letters; it is used once, to bind the organizer's key:
 
    ```
-   FERFORGE_HOST=localhost FERFORGE_ENROLL_CODE="PICK-A-CODE" java -jar judge-bot/target/ferforge-judge-bot.jar
+   FERFORGE_ORGANIZER_CODE="ABCD-EFGH-JKMN-PQRS-TVWX-YZ23" java -jar server/target/ferforge-server.jar
    ```
 
-To use another computer, set `FERFORGE_HOST` to the server's address before starting the judge app, the projector or the bot.
+   It prints the ports it listens on and the fingerprint of its receipt key. Its record, the comments and the key are kept in the folder `data`.
+
+2. As the organizer, bind your key, create the event, issue codes and open a round:
+
+   ```
+   FERFORGE_ORGANIZER_CODE="ABCD-EFGH-JKMN-PQRS-TVWX-YZ23" java -jar organizer-app/target/ferforge-organizer.jar enroll
+   java -jar organizer-app/target/ferforge-organizer.jar create-event events/demo-peer-review.json
+   java -jar organizer-app/target/ferforge-organizer.jar issue-codes codes.csv rev-1:team-01 rev-2:team-02 judge-1
+   java -jar organizer-app/target/ferforge-organizer.jar open-round R1 3600
+   ```
+
+   The codes go to `codes.csv` only, never to the screen; give each judge their own. `rev-1:team-01` means that reviewer belongs to team-01 and can never evaluate it.
+
+3. Open the projector: `./mvnw -pl projector-app javafx:run`
+
+4. Open the judge app: `./mvnw -pl judge-app javafx:run`. Press **Connect**, type your code, press **Enroll**, pick a team, fill in the form and press **Sign and send**. The form follows the grid: a comment becomes required for a mark of 0, the full mark or below half, and a peer-review grid asks for a final comment in two parts. The window shows the receipt's record position, whether its signature is genuine, and how long the call took. The projector updates at the same moment.
+
+5. Or let the bot evaluate every team and measure the delays:
+
+   ```
+   FERFORGE_HOST=localhost FERFORGE_ENROLL_CODE="the judge's code" java -jar judge-bot/target/ferforge-judge-bot.jar
+   ```
+
+To use another computer, set `FERFORGE_HOST` to the server's address before starting the organizer tool, the judge app, the projector or the bot.
+
+### Organizer commands
+
+| Command | What it does |
+|---|---|
+| `enroll` | Binds the organizer's key, once, with the bootstrap code from `FERFORGE_ORGANIZER_CODE` |
+| `create-event FILE` | Creates the event: id, title, teams (each on time or late) and the grid |
+| `issue-codes CSV [--hours N] JUDGE[:OWN-TEAM]...` | One-time codes, written to the CSV file; valid 24 hours unless `--hours` says otherwise |
+| `revoke-code JUDGE` | Cancels an unused code |
+| `set-on-time TEAM true\|false` | Whether a team submitted on time (the grid's deadline point) |
+| `open-round ROUND SECONDS [TEAM...]` | Opens a round for all teams or the ones listed; one round at a time |
+| `extend-round ROUND SECONDS REASON...` | Gives a round more time; the reason is written to the record |
+| `close-round ROUND` | Closes a round before its time is up |
+| `status` | Event, codes, judges, round, time left, evaluations done and missing |
+
+Every command is signed with the organizer's key (kept in `~/.ferforge/organizer.properties`) and numbered; the server accepts a number only once.
 
 ### Server settings
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `FERFORGE_ENROLL_CODES` | none | `judge-id:CODE` pairs separated by commas; never logged |
-| `FERFORGE_TEAMS` | `team-A,team-B` | Teams of the round |
-| `FERFORGE_ROUND_ID` | `R1` | Round name |
-| `FERFORGE_ROUND_SECONDS` | `3600` | Round length, measured on the server's monotonic clock |
-| `FERFORGE_DATA` | `data` | Folder of the record and the receipt key |
+| `FERFORGE_ORGANIZER_CODE` | none, required | The organizer's one-time bootstrap code, 24 letters or more; only its fingerprint is kept, it is never logged |
+| `FERFORGE_DATA` | `data` | Folder of the record, the comments and the receipt key |
 | `FERFORGE_RMI_PORT` | `1099` | RMI registry |
-| `FERFORGE_OBJECT_PORT` | `1100` | The remote score service |
+| `FERFORGE_OBJECT_PORT` | `1100` | The remote services |
 | `FERFORGE_BROKER_BIND` | `tcp://0.0.0.0:61616` | The JMS broker |
 | `FERFORGE_RMI_HOSTNAME` | chosen by Java | The address written into RMI stubs, which clients call back; on the cloud machine, its private-network address |
 
