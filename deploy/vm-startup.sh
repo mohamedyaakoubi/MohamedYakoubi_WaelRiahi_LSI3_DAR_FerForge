@@ -23,9 +23,13 @@ tailscale up --hostname=ferforge-1 --accept-dns=false
 TS_IP=$(tailscale ip -4)
 meta() { curl -sf -H "Metadata-Flavor: Google" "http://metadata.google.internal/computeMetadata/v1/instance/attributes/$1" || true; }
 IMAGE=$(meta ferforge-image)
-CODES=$(meta ferforge-enroll-codes)
-TEAMS=$(meta ferforge-teams)
-SECONDS_OPEN=$(meta ferforge-round-seconds)
+# The organizer's one-time bootstrap code (a secret, never printed); the event itself is created by
+# the organizer's signed commands. Each event keeps its record in its own folder.
+ORGANIZER_CODE=$(meta ferforge-organizer-code)
+EVENT_FOLDER=$(meta ferforge-event-folder)
+case "$EVENT_FOLDER" in
+  "" | *[!a-z0-9-]*) EVENT_FOLDER=event ;;
+esac
 
 if [ -n "$IMAGE" ]; then
   # Registry login with the machine account's short-lived token from the metadata server (no key
@@ -42,12 +46,15 @@ if [ -n "$IMAGE" ]; then
   docker run -d --name ferforge-server --restart unless-stopped \
     -p "$TS_IP:1099:1099" -p "$TS_IP:1100:1100" -p "$TS_IP:61616:61616" \
     -v /var/lib/ferforge:/data \
+    -e FERFORGE_DATA="/data/$EVENT_FOLDER" \
     -e FERFORGE_RMI_HOSTNAME="$TS_IP" \
-    -e FERFORGE_ENROLL_CODES="$CODES" \
-    -e FERFORGE_TEAMS="${TEAMS:-team-A,team-B}" \
-    -e FERFORGE_ROUND_SECONDS="${SECONDS_OPEN:-3600}" \
+    -e FERFORGE_ORGANIZER_CODE="$ORGANIZER_CODE" \
     "$IMAGE"
-  # The server's start line (ports, record size, key fingerprint; never a code) goes to the serial console.
-  sleep 20
-  docker logs --tail 20 ferforge-server 2>&1 || true
+  # The server's start line (ports, record size, key fingerprint; never a code) goes to the serial
+  # console: wait for it, up to two minutes, instead of guessing how long the start takes.
+  for _ in $(seq 1 60); do
+    docker logs ferforge-server 2>&1 | grep -q "Fer forge server ready" && break
+    sleep 2
+  done
+  docker logs ferforge-server 2>&1 | grep -E "Fer forge server ready|Exception|ERROR" | tail -5 || true
 fi
