@@ -150,4 +150,14 @@ class RoundsTest {
                 EngineFixture.middleMarks(), EngineFixture.goodWords(), "no-nonce-yet");
         assertEquals("no round open", f.engine.submit(early).reason());
     }
+
+    // ------------------------------------------------------------------ marking a team on time before the first round
+
+    @Test
+    void aLateTeamCanBeMarkedOnTimeBeforeTheFirstRound() {
+        assertTrue(f.command("set-on-time", Map.of("teamId", "team-c", "onTime", true)).ok());
+        assertTrue(f.published.isEmpty(), "no round yet, so no ranking to show");
+        f.openRound("R1", 600);
+        assertEquals(10, EngineFixture.row(f.lastRanking(), "team-c").averageTenths());
+    }
 }
