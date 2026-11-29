@@ -32,6 +32,7 @@ public final class Engine {
     private final Enrollment enrollment;
     private final EventState state;
     private final Scoring scoring;
+    private final Ranking ranking;
     private final OrganizerCommands commands;
 
     public Engine(Journal journal, FeedbackStore feedback, Clock clock, KeyPair serverKeys, String organizerCodeHash,
@@ -41,7 +42,7 @@ public final class Engine {
         this.serverPublicKey = Ed25519Keys.encodePublic(serverKeys.getPublic());
         this.enrollment = new Enrollment(record, clock, organizerCodeHash);
         this.state = new EventState(record, clock);
-        Ranking ranking = new Ranking(state, publisher);
+        this.ranking = new Ranking(state, publisher);
         this.scoring = new Scoring(record, feedback, clock, serverKeys.getPrivate(), state, enrollment, ranking);
         this.commands = new OrganizerCommands(enrollment, state, scoring, ranking, clock);
         replay();
@@ -65,6 +66,18 @@ public final class Engine {
 
     public synchronized RoundView roundView() {
         return state.view(serverPublicKey);
+    }
+
+    /**
+     * Publishes the current round's ranking once, numbered after the last record entry. The server
+     * calls it at start: the broker lives in the server and forgets its last message when the server
+     * restarts, so this is what a reconnecting screen catches up from (ADR 0013).
+     */
+    public synchronized void publishCurrentRanking() {
+        Round round = state.round();
+        if (round != null) {
+            ranking.publish(journal.size() - 1, scoring.totalsOf(round.id()));
+        }
     }
 
     /** Rebuilds the whole state from the record; the record is the only source of truth. */

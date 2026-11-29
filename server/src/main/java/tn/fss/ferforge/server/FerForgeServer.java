@@ -62,10 +62,7 @@ public final class FerForgeServer implements AutoCloseable {
         SerialFilters.installJvmFilter();
         Files.createDirectories(config.dataDir());
 
-        BrokerService broker = new BrokerService();
-        broker.setBrokerName("ferforge");
-        broker.setPersistent(false);
-        broker.setUseJmx(false);
+        BrokerService broker = BrokerSetup.broker("ferforge");
         String brokerUrl = broker.addConnector(config.brokerBind()).getPublishableConnectString();
         broker.start();
         broker.waitUntilStarted();
@@ -81,6 +78,7 @@ public final class FerForgeServer implements AutoCloseable {
                 throw new IllegalStateException("publish failed", e);
             }
         });
+        engine.publishCurrentRanking(); // the broker restarted with the server: screens catch up from this (ADR 0013)
         ScoreServiceImpl scoreService = new ScoreServiceImpl(config.objectPort(), engine);
         OrganizerServiceImpl organizerService = new OrganizerServiceImpl(config.objectPort(), engine);
 
