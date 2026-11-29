@@ -2,15 +2,15 @@ package tn.fss.ferforge.common.crypto;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.util.Optional;
 import java.util.Properties;
+import tn.fss.ferforge.common.security.OwnerOnlyFiles;
 
 /**
  * A client's Ed25519 key pair and the id the server gave it (a judge id, or "organizer"), kept in
@@ -84,16 +84,13 @@ public final class ClientIdentity {
         return publicKeyBase64;
     }
 
+    /** Replaces the file in one rename: a crash while saving never leaves a half-written key. */
     private void save() throws IOException {
         if (file == null) {
             return; // an in-memory identity
         }
-        Files.createDirectories(file.toAbsolutePath().getParent());
-        if (!Files.exists(file) && file.getFileSystem().supportedFileAttributeViews().contains("posix")) {
-            Files.createFile(file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
-        }
-        try (Writer writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-            properties.store(writer, "Fer forge identity: keep this file private");
-        }
+        StringWriter text = new StringWriter();
+        properties.store(text, "Fer forge identity: keep this file private");
+        OwnerOnlyFiles.write(file, text.toString().getBytes(StandardCharsets.UTF_8));
     }
 }
