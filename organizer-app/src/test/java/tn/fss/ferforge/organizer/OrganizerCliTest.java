@@ -66,6 +66,16 @@ class OrganizerCliTest {
     }
 
     @Test
+    void aSecondIssueAddsItsCodesAndKeepsTheFirstOnes() throws Exception {
+        Path file = dir.resolve("codes.csv");
+        OrganizerCli.writeCodes(file, Map.of("judges", List.of(Map.of("judgeId", "rev-1"))), Map.of("rev-1", "AAAA-BBBB"));
+        OrganizerCli.writeCodes(file, Map.of("judges", List.of(Map.of("judgeId", "rev-2", "ownTeam", "team-02"))),
+                Map.of("rev-2", "CCCC-DDDD"));
+        assertEquals(List.of("judgeId,ownTeam,code", "rev-1,,AAAA-BBBB", "rev-2,team-02,CCCC-DDDD"),
+                Files.readAllLines(file, StandardCharsets.UTF_8));
+    }
+
+    @Test
     void theCodesFileIsReadableByItsOwnerOnly() throws Exception {
         assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"),
                 "POSIX permissions exist on Linux machines and in CI, not on Windows");
