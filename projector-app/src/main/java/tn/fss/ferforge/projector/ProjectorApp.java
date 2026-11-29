@@ -1,6 +1,7 @@
 package tn.fss.ferforge.projector;
 
 import atlantafx.base.theme.PrimerLight;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -16,13 +17,16 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import tn.fss.ferforge.common.security.SerialFilters;
+import tn.fss.ferforge.messaging.BrokerUrls;
 import tn.fss.ferforge.messaging.EventSubscriber;
 import tn.fss.ferforge.messaging.RankingEvent;
 import tn.fss.ferforge.messaging.Topics;
 
 /**
  * The room's big screen (design F19): a JMS subscriber to the ranking topic that redraws on each
- * event. A light theme, because projectors wash dark ones out.
+ * event. A light theme, because projectors wash dark ones out. The subscription reconnects by
+ * itself, the broker hands it the current ranking when it (re)subscribes (ADR 0013), and the footer
+ * says whether what the room sees is live (threat model T37).
  */
 public final class ProjectorApp extends Application {
 
@@ -32,15 +36,18 @@ public final class ProjectorApp extends Application {
     private final RankingBoard board = new RankingBoard();
     private final TableView<Line> table = new TableView<>();
     private final Label header = new Label("Fer forgé: live ranking");
-    private final Label footer = new Label("Waiting for the first event");
-    private EventSubscriber subscriber;
+    private final Label footer = new Label();
+    private volatile EventSubscriber subscriber;
+    private boolean connected;
+    private LocalTime lastUpdate;
+    private LocalTime disconnectedSince;
 
     @Override
-    public void start(Stage stage) throws Exception {
+    public void start(Stage stage) {
         SerialFilters.installJvmFilter();
         Application.setUserAgentStylesheet(new PrimerLight().getUserAgentStylesheet());
         String broker = System.getenv().getOrDefault("FERFORGE_BROKER",
-                "tcp://" + System.getenv().getOrDefault("FERFORGE_HOST", "localhost") + ":61616");
+                BrokerUrls.reconnecting(System.getenv().getOrDefault("FERFORGE_HOST", "localhost"), BrokerUrls.PORT));
 
         header.setStyle("-fx-font-size: 30px; -fx-font-weight: bold;");
         table.getColumns().add(column("#", Line::rank, 70));
@@ -53,16 +60,53 @@ public final class ProjectorApp extends Application {
         VBox.setVgrow(table, Priority.ALWAYS);
         VBox root = new VBox(16, header, table, footer);
         root.setPadding(new Insets(24));
+        redraw();
 
-        subscriber = new EventSubscriber(broker, Topics.RANKING, json -> {
-            if (board.apply(RankingEvent.fromJson(json))) {
-                Platform.runLater(this::redraw);
-            }
-        });
+        // connecting can wait for the broker, so it never runs on the screen thread
+        Thread connect = new Thread(() -> subscribe(broker), "projector-connect");
+        connect.setDaemon(true);
+        connect.start();
 
         stage.setTitle("Fer forgé: projector");
         stage.setScene(new Scene(root, 1000, 650));
         stage.show();
+    }
+
+    private void subscribe(String broker) {
+        try {
+            subscriber = new EventSubscriber(broker, Topics.RANKING, json -> {
+                if (board.apply(RankingEvent.fromJson(json))) {
+                    Platform.runLater(() -> {
+                        lastUpdate = LocalTime.now();
+                        redraw();
+                    });
+                }
+            }, new EventSubscriber.ConnectionWatcher() {
+                @Override
+                public void interrupted() {
+                    Platform.runLater(() -> {
+                        connected = false;
+                        disconnectedSince = LocalTime.now();
+                        redraw();
+                    });
+                }
+
+                @Override
+                public void resumed() {
+                    Platform.runLater(() -> {
+                        connected = true;
+                        disconnectedSince = null;
+                        redraw();
+                    });
+                }
+            });
+            Platform.runLater(() -> {
+                connected = true;
+                redraw();
+            });
+        } catch (Exception e) {
+            Platform.runLater(() -> footer.setText("Cannot reach the broker: " + e.getMessage()));
+        }
     }
 
     private static TableColumn<Line, String> column(String title, java.util.function.Function<Line, String> value, double width) {
@@ -86,14 +130,15 @@ public final class ProjectorApp extends Application {
 
     private void redraw() {
         table.getItems().setAll(lines(board.rows(), board.maxTenths()));
-        header.setText("Fer forgé: live ranking, round " + board.roundId());
-        footer.setText("Update #" + board.lastSeq());
+        header.setText(board.roundId().isEmpty() ? "Fer forgé: live ranking" : "Fer forgé: live ranking, round " + board.roundId());
+        footer.setText(ProjectorStatus.footer(connected, board.lastSeq(), lastUpdate, disconnectedSince));
     }
 
     @Override
     public void stop() throws Exception {
-        if (subscriber != null) {
-            subscriber.close();
+        EventSubscriber current = subscriber;
+        if (current != null) {
+            current.close();
         }
     }
 
