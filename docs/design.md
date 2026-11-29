@@ -134,7 +134,7 @@ The desktop side exists because the course's technologies (RMI, JMS, CORBA, sock
 ## 6. Interfaces (first version, completed slice by slice)
 
 - RMI: `ScoreService` (enroll, current round, submit a signed evaluation) and `OrganizerService` (bind the organizer's key once, then signed commands: create-event, issue-codes, revoke-code, set-on-time, open-round, extend-round, close-round, status), exported on fixed ports with TLS socket factories and registered under JNDI names.
-- JMS topics: ranking, rounds, presence, audit head; JSON text messages only.
+- JMS topics: ranking (the broker keeps its last message, so a screen that starts or reconnects catches up at once: ADR 0013), rounds, presence, audit head; JSON text messages only.
 - UDP heartbeat: judge id, sequence number, monotonic milliseconds, HMAC.
 - TCP bridge protocol: one JSON request and one JSON answer per line.
 - CORBA IDL: module `FerForge` with the analysis interface.
@@ -177,3 +177,24 @@ For the course's peer evaluation, reviewers grade other teams with the course's 
 - labels are in English, with the grid's original French wording shown under each criterion.
 
 How the server applies it (slice S2): the grid is the file `grids/peer-review-dar-2026.json`; each reviewer evaluates each team at most once per round and never their own team (F8); the deadline point is set per team by the organizer; each ticked bonus box counts 1 point, at most 2, our reading of a grid that gives the excellence bonus 2 points for three items; "one full sentence" is measured as at least 4 words and 20 characters, and a required comment as at least 3 words and 10 characters. The form lives on the public page (slice S9); the server checks every rule again, whatever the form checked.
+
+## 11. Sensitive data
+
+What each kind of data is, where it lives and how it is protected (ASVS v5.0.0-14.1.1, 14.1.2):
+
+| Data | Where it lives | Who can read it | Protection | How long |
+|---|---|---|---|---|
+| A judge's or the organizer's private key | One file on their own laptop | Its owner | Owner-only file, replaced in one rename; never leaves the laptop, never shown or logged | The event |
+| The organizer's bootstrap code | The organizer's secrets file and the cloud machine's settings | The organizer | Never in the repository, a log or a screen; the server keeps its SHA-256 fingerprint | Until the organizer has enrolled |
+| Judges' one-time codes | Shown once, then an owner-only file on the organizer's laptop; the server keeps fingerprints | The organizer, then the judge given the code | Single use, an expiry, failed guesses limited per address | Until used or expired |
+| The words of an evaluation (comments, final comment, bonus reasons) | The judge's outbox until the receipt (ADR 0014), then the server's feedback store (ADR 0012) | The judge, then the organizer; a team sees its own feedback without judge ids (slice S9) | Owner-only file on the laptop; never in the record or on the ledger, which hold only their fingerprint | Off the laptop at the receipt; on the server for the event |
+| Marks and ticked bonus boxes | The record | Anyone who runs the audit | Signed by the judge, chained, anchored | The event and its audit |
+| Judge ids | The record | Anyone who runs the audit | Pseudonyms chosen by the organizer; names never reach the server | The event |
+| Receipts | The judge's outbox | The judge | Signed by the server: the judge's proof | Kept |
+
+## 12. When something fails
+
+- **The network to the server breaks while a judge sends.** The signed evaluation waits in the judge's outbox and leaves when the network is back, with the same id, so the server counts it once (ADR 0014). The judge's window lists each evaluation with its state and warns in red while one waits near the close.
+- **The server restarts.** It rebuilds its whole state from the record; an open round resumes with the time it had left, never more (S2). The judges' apps look the service up again through JNDI, and the server publishes the current ranking once at start.
+- **The broker restarts, or the network to it breaks.** Screens reconnect by themselves (ActiveMQ's failover transport), say "reconnecting" with the age of what they show, and catch up from the broker's last ranking (ADR 0013).
+- **A screen starts in the middle of a round.** The broker hands it the last ranking when it subscribes.
