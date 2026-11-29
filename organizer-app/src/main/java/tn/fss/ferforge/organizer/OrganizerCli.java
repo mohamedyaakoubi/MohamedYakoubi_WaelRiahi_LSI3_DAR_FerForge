@@ -1,11 +1,9 @@
 package tn.fss.ferforge.organizer;
 
 import java.io.IOException;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -14,6 +12,7 @@ import java.util.Map;
 import tn.fss.ferforge.common.crypto.ClientIdentity;
 import tn.fss.ferforge.common.dto.CommandResult;
 import tn.fss.ferforge.common.dto.EnrollResult;
+import tn.fss.ferforge.common.security.OwnerOnlyFiles;
 import tn.fss.ferforge.common.security.SerialFilters;
 
 /**
@@ -136,21 +135,26 @@ public final class OrganizerCli {
         }
     }
 
-    /** One line per judge: id, own team, code. The file is created readable by its owner only (T16). */
+    /**
+     * One line per judge: id, own team, code. A later run adds its lines to the same file instead of
+     * replacing it: the server keeps only fingerprints, so a code lost from this file before it was
+     * handed out could never be shown again. The file is readable by its owner only (T16).
+     */
     @SuppressWarnings("unchecked")
     static void writeCodes(Path file, Map<String, Object> arguments, Map<String, String> codes) throws IOException {
         Map<String, String> ownTeams = new LinkedHashMap<>();
         for (Map<String, Object> judge : (List<Map<String, Object>>) arguments.get("judges")) {
             ownTeams.put((String) judge.get("judgeId"), (String) judge.getOrDefault("ownTeam", ""));
         }
-        if (!Files.exists(file) && file.toAbsolutePath().getFileSystem().supportedFileAttributeViews().contains("posix")) {
-            Files.createFile(file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        String before = Files.exists(file) ? Files.readString(file, StandardCharsets.UTF_8) : "";
+        StringBuilder text = new StringBuilder(before.isBlank() ? "judgeId,ownTeam,code\n" : before);
+        if (text.charAt(text.length() - 1) != '\n') {
+            text.append('\n');
         }
-        try (Writer out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-            out.write("judgeId,ownTeam,code\n");
-            for (Map.Entry<String, String> code : codes.entrySet()) {
-                out.write(code.getKey() + "," + ownTeams.getOrDefault(code.getKey(), "") + "," + code.getValue() + "\n");
-            }
+        for (Map.Entry<String, String> code : codes.entrySet()) {
+            text.append(code.getKey()).append(',').append(ownTeams.getOrDefault(code.getKey(), "")).append(',')
+                    .append(code.getValue()).append('\n');
         }
+        OwnerOnlyFiles.write(file, text.toString().getBytes(StandardCharsets.UTF_8));
     }
 }
