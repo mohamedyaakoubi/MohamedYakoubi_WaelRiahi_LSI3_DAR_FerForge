@@ -48,6 +48,18 @@
                     </options>
                 </configuration>
             </plugin>
+            <plugin>
+                <groupId>org.pitest</groupId>
+                <artifactId>pitest-maven</artifactId>
+                <configuration>
+                    <!-- The two JavaFX screens are left out; the logic they show lives in the classes
+                         mutated here: the outbox, its delivery, the client and the status texts. -->
+                    <excludedClasses>
+                        <param>tn.fss.ferforge.judge.JudgeApp*</param>
+                        <param>tn.fss.ferforge.judge.EvaluationFormView*</param>
+                    </excludedClasses>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 </project>
