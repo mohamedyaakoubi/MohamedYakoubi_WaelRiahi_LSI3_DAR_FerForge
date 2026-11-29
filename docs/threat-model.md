@@ -62,6 +62,13 @@ Honest judge; dishonest judge (wants to change, add or late-submit scores); team
 | T28 | D | Oversized comments fill the disk or memory. | A length limit on every text (comment, both final parts, bonus justification), checked before anything is stored. | `EvaluationRulesTest` (S2) |
 | T29 | T | A peer reviews their own team. | The enrollment code carries the reviewer's team; the server refuses an evaluation of that team (F8). | `ScoringTest` (S2) |
 | T30 | T | A restart during a round gives extra time, alone or with a server date change during the restart. | The round's opening time, length and extensions are in the record; at start the remaining time is computed from them, never longer than the record allows, and the resume is written to the record. | `RoundsTest` (S2) |
+| T31 | T | The outbox on a judge's laptop is edited (a mark raised) before the evaluation leaves. | Each evaluation is signed when the judge presses send, and the outbox keeps the signed form; an edited one no longer matches its signature and the server refuses it. | `OutboxTest` (S3), `ScoringTest` (S2) |
+| T32 | I | Someone else on the judge's laptop reads the outbox (comments about a team). | The outbox is an owner-only file next to the judge's key. The words of an evaluation leave the file as soon as its receipt is verified; only waiting or refused evaluations keep them. | `OutboxTest` (S3) |
+| T33 | S | A machine on the private network pretends to be the server and answers with forged receipts or a new round. | The server's public key is pinned when the judge enrolls; a round or a receipt signed with another key is refused, and the app stops sending and says why. A refusal carries no signature, so a fake server could stop an evaluation but never fake one; the organizer's status shows every missing evaluation. | `JudgeClientTest` (S3) |
+| T34 | R | A judge says an evaluation left before the close, but it never reached the server. | Only a verified receipt counts as received. The app lists each evaluation with its state and warns in red while one is still waiting; the server decides lateness with its own clock (T8). | `DeliveryTest`, `JudgeStatusTest` (S3) |
+| T35 | D | After a network cut, every judge's app resends at once and floods the server. | Each app waits longer after each failed try (1 s doubling to 30 s, with a random part), keeps one evaluation per team, and sends one at a time. | `DeliveryTest` (S3) |
+| T36 | T | An evaluation left over in the outbox is sent into a later round. | The round id and the round nonce are inside the signature; the server refuses it as an evaluation for another round. | `ScoringTest` (S1, S2), `DeliveryTest` (S3) |
+| T37 | D | The broker restarts or the network to it breaks, and the room screen keeps showing an old ranking as if it were live. | The projector reconnects on its own, says "reconnecting" with the age of what it shows, and gets the current ranking as soon as it is back: the broker keeps the last ranking, and the server publishes it again at start. | `CatchUpTest`, `ProjectorStatusTest` (S3) |
 
 ## 4b. Failure rows (slice S1)
 
@@ -98,6 +105,27 @@ Read from the OWASP ASVS repository, `5.0/en` (chapters V2, V6, V8). Level 1 and
 - v5.0.0-6.3.2 (no default accounts): no organizer exists until the bootstrap code is used.
 - v5.0.0-6.4.1, 6.5.1, 6.5.2, 6.5.3 and 6.6.3 (random one-time codes that expire, stored hashed when under 112 bits, brute force limited): T23.
 - v5.0.0-8.1.1, 8.2.1, 8.2.2 and 8.3.1 (documented roles, function and data access restricted on the server): T15, T29.
+
+## 4e. Failure rows (slice S3)
+
+| Failure | Effect without a defence | Defence | Verified by |
+|---|---|---|---|
+| The network to the server breaks while a judge sends | The evaluation is lost, or sent twice | It waits in the outbox and leaves when the network is back, with the same id, so it counts once | `DeliveryTest`, two-machine run |
+| The server restarts during a round | Remote references from before the restart stop working; sends fail | The app looks the service up again through JNDI and sends again; the round resumes from the record (S2) | `DeliveryTest`, two-machine run |
+| The judge's app is closed while evaluations wait | They are lost | The outbox is on disk, replaced in one rename (never half written), and sent at the next start | `OutboxTest` |
+| The outbox file is damaged | The app does not start, or loses the evaluations | The damaged file is kept aside under a dated name; the app starts with an empty outbox and says so | `OutboxTest` |
+| The round closes while evaluations still wait | The judge believes they count | The server refuses them ("round closed"); the app shows them in red as refused, and warns before the close while any waits | `DeliveryTest`, `JudgeStatusTest` |
+| The broker restarts (it lives in the server) | Screens freeze on old data, or miss the ranking published while they reconnect | Automatic reconnect (ActiveMQ's failover transport); the server publishes the current ranking at start, and the broker replays it to a screen that subscribes again a moment later | `CatchUpTest`, `ReconnectTest`, two-machine run |
+| A projector starts in the middle of a round | It shows nothing until the next evaluation | The broker hands it the last ranking when it subscribes | `CatchUpTest`, two-machine run |
+
+## 4f. ASVS 5.0.0 requirements checked in slice S3
+
+- v5.0.0-2.3.3 (an operation succeeds whole or not at all): the outbox file is replaced in one rename, never half written.
+- v5.0.0-14.1.1, 14.1.2 and 14.2.4 (sensitive data identified, its protection written down and applied): the data table in design section 11; on the laptop, the judge's key and the words of waiting evaluations stay in owner-only files.
+- v5.0.0-14.3.1 (data cleared from client storage when no longer needed): the words of an evaluation leave the outbox once its receipt is verified.
+- v5.0.0-15.1.3 and 15.2.2 (costly functions named and defended): resends wait longer each time and are capped; the broker keeps one message per topic for catch-up, not a history.
+- v5.0.0-16.5.2 and 16.5.3 (keep working safely when a resource fails, never fail open): the outbox, the reconnecting projector, and "received" only with a verified receipt.
+- Related: v5.0.0-12.3.4 asks internal services to trust only specific keys for TLS; S3 applies the same idea to the server's signing key (pinned at enrollment). TLS itself comes in S11.
 
 ## 5. ASVS 5.0.0 chapters in scope
 
