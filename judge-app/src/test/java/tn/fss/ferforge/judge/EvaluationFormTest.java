@@ -63,4 +63,17 @@ class EvaluationFormTest {
         form.bonus("corba-other-language", "Python servant.");
         assertEquals(marks + 20, form.totalTenths()); // three boxes, capped at 2 points
     }
+
+    @Test
+    void theFormKeepsItsGridAndHandsOutACopyOfItsMarks() throws Exception {
+        Grid grid = courseGrid();
+        EvaluationForm form = new EvaluationForm(grid);
+        assertEquals(grid, form.grid());
+        form.mark("subject", 25);
+        Map<String, Integer> marks = form.marks();
+        assertEquals(25, marks.get("subject"));
+        assertEquals(grid.criteria().size(), marks.size());
+        form.mark("subject", 10);
+        assertEquals(25, marks.get("subject"), "a copy: later changes do not reach it");
+    }
 }
