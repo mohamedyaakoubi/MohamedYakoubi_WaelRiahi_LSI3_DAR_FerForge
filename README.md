@@ -4,7 +4,7 @@ A distributed jury system for hackathons, project defences and peer reviews. Jud
 
 Mini project of the course *Développement d'applications réparties* (LSI 3, Faculté des Sciences de Sfax, 2026-2027).
 
-> Status: in progress. Running so far: the organizer creates an event from a grading grid, issues one-time codes and opens rounds; judges evaluate with that grid, signed, over RMI; the server applies the peer-review rules, records every change and pushes the ranking to the projector through JMS. Later slices add presence, the audit tool, the ledger anchoring, the fairness service and the public page.
+> Status: in progress. Running so far: the organizer creates an event from a grading grid, issues one-time codes and opens rounds; judges evaluate with that grid, signed, over RMI; the server applies the peer-review rules, records every change and pushes the ranking to the projector through JMS. When the network or the server stops, a judge's evaluations wait on the laptop and leave when it is back, and screens reconnect and catch up by themselves. Later slices add presence, the audit tool, the ledger anchoring, the fairness service and the public page.
 
 ## How it works, in short
 
@@ -35,11 +35,11 @@ You need JDK 25 (for example Eclipse Temurin 25). The Maven wrapper downloads th
 ./mvnw verify          # Windows: mvnw.cmd verify
 ```
 
-This builds the six modules and runs every test, including one test that starts the whole skeleton (registry, server, broker) in one JVM. Mutation testing, which checks that the tests catch planted faults, runs after an install:
+This builds the seven modules and runs every test, including one test that starts the whole skeleton (registry, server, broker) in one JVM. Mutation testing, which checks that the tests catch planted faults, runs after an install:
 
 ```
 ./mvnw install
-./mvnw -pl common,messaging,server org.pitest:pitest-maven:mutationCoverage
+./mvnw -pl common,messaging,server,judge-app org.pitest:pitest-maven:mutationCoverage
 ```
 
 | Module | What it is |
@@ -75,15 +75,17 @@ The folder `grids` holds grading grids (the course's peer-review grid, with the 
 
    The codes go to `codes.csv` only, never to the screen; give each judge their own. `rev-1:team-01` means that reviewer belongs to team-01 and can never evaluate it.
 
-3. Open the projector: `./mvnw -pl projector-app javafx:run`
+3. Open the projector: `./mvnw -pl projector-app javafx:run`. Started in the middle of a round, it shows the current ranking at once. If the server or the network stops, its footer says since when it is reconnecting and how old the ranking on screen is, and it comes back by itself.
 
-4. Open the judge app: `./mvnw -pl judge-app javafx:run`. Press **Connect**, type your code, press **Enroll**, pick a team, fill in the form and press **Sign and send**. The form follows the grid: a comment becomes required for a mark of 0, the full mark or below half, and a peer-review grid asks for a final comment in two parts. The window shows the receipt's record position, whether its signature is genuine, and how long the call took. The projector updates at the same moment.
+4. Open the judge app: `./mvnw -pl judge-app javafx:run`. Press **Connect**, type your code, press **Enroll**, pick a team, fill in the form and press **Sign and send**. The form follows the grid: a comment becomes required for a mark of 0, the full mark or below half, and a peer-review grid asks for a final comment in two parts. **Sign and send** first saves the signed evaluation on your laptop (an outbox), then sends it. The list under the form shows each evaluation of the round: waiting, received (with its record entry, receipt verified) or refused, with the reason. If the network or the server stops, the evaluations wait and leave by themselves when it is back; a red line warns while one still waits near the close. The server's key is pinned when you enroll, and a server with another key is refused. The projector updates as soon as the server has an evaluation.
 
 5. Or let the bot evaluate every team and measure the delays:
 
    ```
    FERFORGE_HOST=localhost FERFORGE_ENROLL_CODE="the judge's code" java -jar judge-bot/target/ferforge-judge-bot.jar
    ```
+
+   With `FERFORGE_OUTBOX_DIR` set to a folder, the bot sends through the judge app's outbox instead, and writes when each evaluation was made, when the server answered and how many tries it took: run it while the server restarts to see the outbox at work.
 
 To use another computer, set `FERFORGE_HOST` to the server's address before starting the organizer tool, the judge app, the projector or the bot.
 
