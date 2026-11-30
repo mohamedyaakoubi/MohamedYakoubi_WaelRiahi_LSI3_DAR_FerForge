@@ -14,7 +14,7 @@ ENV FERFORGE_DATA=/data
 VOLUME /data
 
 # RMI registry, RMI service, JMS broker. Published only on the private network (see deploy/vm-startup.sh).
-EXPOSE 1099 1100 61616
+EXPOSE 1099 1100 61616 9876/udp
 
 # The deserialization allow-list is installed by the program itself at start (SerialFilters.installJvmFilter).
 ENTRYPOINT ["java", "-jar", "/app/ferforge-server.jar"]
