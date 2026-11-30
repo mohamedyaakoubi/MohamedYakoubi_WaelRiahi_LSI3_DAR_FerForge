@@ -38,7 +38,7 @@ Each slice is done only when: every requirement id of the slice has a test that 
 
 ## 5. What mutation testing covers, and what it leaves out
 
-PIT runs on `common`, `messaging`, `server` and `judge-app` (`./mvnw -pl common,messaging,server,judge-app org.pitest:pitest-maven:mutationCoverage`) and fails the build below 70% in any of them. In `judge-app` it mutates the judge's outbox, its delivery, the client and the status texts, and leaves out the two JavaFX screens.
+PIT runs on `common`, `messaging`, `server` and `judge-app` (`./mvnw -pl common,messaging,server,judge-app org.pitest:pitest-maven:mutationCoverage`) and fails the build below 70% in any of them. In `judge-app` it mutates the judge's outbox, its delivery, the client, the heartbeat sender, the session that ties them together and the status texts, and leaves out the two JavaFX screens.
 
 Left out, on purpose:
 
@@ -46,7 +46,7 @@ Left out, on purpose:
 |---|---|---|
 | `FerForgeServer` (the server's wiring class) | It only starts the broker, the registry and JNDI. It installs the JVM-wide deserialization filter and opens network ports, which PIT's worker process cannot host (PIT talks to its worker through Java serialization). Its rules live in classes PIT does mutate (`ServerKeys`, `ServerConfig`, the engine's parts, `Journal`, `FeedbackStore`). | `WalkingSkeletonTest`, in every normal build |
 | `WalkingSkeletonTest` as a PIT test | Same reason: it needs the JVM-wide filter. | It runs in every normal build |
-| The JavaFX screens (`JudgeApp`, `EvaluationFormView`, `ProjectorApp`) and the other apps and tools | Screens and small clients; their logic has unit tests (`EvaluationForm`, `JudgeStatus`, `RankingBoard`, `ProjectorStatus`, `OrganizerClient`, `OrganizerCli`, `EventFile`, `BotEvaluation`, `OutboxRun`). | Unit tests, and the two-machine run of each slice |
+| The JavaFX screens (`JudgeApp`, `EvaluationFormView`, `ProjectorApp`, the organizer's `ConsoleApp`) and the other apps and tools | Screens and small clients; their logic has unit tests (`EvaluationForm`, `JudgeStatus`, `RankingBoard`, `ProjectorStatus`, `OrganizerClient`, `OrganizerCli`, `EventFile`, `CodesFile`, `ConsoleModel`, `ConsoleConnection`, `BotEvaluation`, `OutboxRun`). | Unit tests, and the two-machine run of each slice |
 
 Mutants that survive on purpose, because no test can see them:
 
@@ -58,4 +58,4 @@ Mutants that survive on purpose, because no test can see them:
 | `JudgeClient.lookUp`: the call to `Context.close` removed | Closing frees what the lookup holds, which no test can observe; the app looks the service up again after each failure, so over a long network cut unclosed lookups would pile up. |
 | `EventState.finishReplay`: the call to `Round.close` removed for a round the record shows closed | The round is rebuilt with no time left, so it is already closed; the call only says so plainly. `RoundsTest` checks that a closed round stays closed after a restart. |
 | `Jms.factory`: the call to `setTrustAllPackages(false)` removed | ActiveMQ already trusts no package by default; the call keeps that choice visible and safe from a changed default. |
-| `SerialFilters.installJvmFilter`: the call to `install` (no test reaches it under PIT) | It sets the filter for the whole JVM, once, which PIT's worker cannot host. Every program calls it at start (the server, both apps, the bot and the organizer tool); the decision it makes lives in `install`, which has its own tests. |
+| `SerialFilters.installJvmFilter`: the call to `install` (no test reaches it under PIT) | It sets the filter for the whole JVM, once, which PIT's worker cannot host. Every program calls it at start (the server, the judge app, the projector, the bot, the organizer tool and the console); the decision it makes lives in `install`, which has its own tests. |
