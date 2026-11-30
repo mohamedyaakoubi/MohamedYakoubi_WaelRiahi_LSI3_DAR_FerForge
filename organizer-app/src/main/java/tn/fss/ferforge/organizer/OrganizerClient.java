@@ -14,7 +14,8 @@ import tn.fss.ferforge.common.score.CommandPayload;
  * Talks to the organizer's remote service (design F1, threat model T15, T24): binds the organizer's
  * key once with the bootstrap code, then signs every command. Command numbers must grow; the last
  * one is kept next to the key, and the clock in milliseconds is a floor, so a lost key file never
- * reuses an old number.
+ * reuses an old number. One command at a time per key: the server refuses a number that arrives
+ * after a higher one, and the key file is rewritten for each number.
  */
 public final class OrganizerClient {
 
@@ -24,6 +25,11 @@ public final class OrganizerClient {
     OrganizerClient(OrganizerService service, ClientIdentity identity) {
         this.service = service;
         this.identity = identity;
+    }
+
+    /** A client over a service already looked up (or a stand-in, in tests). */
+    public static OrganizerClient over(OrganizerService service, ClientIdentity identity) {
+        return new OrganizerClient(service, identity);
     }
 
     /** Looks the service up through JNDI over the RMI registry, as in the course's TP5. */
@@ -44,9 +50,11 @@ public final class OrganizerClient {
     }
 
     public CommandResult command(String name, Map<String, Object> args) throws Exception {
-        long seq = nextSeq(identity.value("lastSeq").map(Long::parseLong).orElse(0L), System.currentTimeMillis());
-        identity.remember("lastSeq", String.valueOf(seq)); // kept before sending: a number is never sent twice
-        return service.run(CommandPayload.sign(identity.privateKey(), name, args, seq));
+        synchronized (identity) { // numbered and sent in the same order, whatever the threads
+            long seq = nextSeq(identity.value("lastSeq").map(Long::parseLong).orElse(0L), System.currentTimeMillis());
+            identity.remember("lastSeq", String.valueOf(seq)); // kept before sending: a number is never sent twice
+            return service.run(CommandPayload.sign(identity.privateKey(), name, args, seq));
+        }
     }
 
     /** The next command number: above the last one used, and never below the clock. */
