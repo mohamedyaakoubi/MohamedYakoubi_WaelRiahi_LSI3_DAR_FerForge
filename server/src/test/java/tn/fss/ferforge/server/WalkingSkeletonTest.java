@@ -63,7 +63,7 @@ class WalkingSkeletonTest {
     @Test
     void anOrganizerOpensARoundAndAPeerReviewReachesTheRanking() throws Exception {
         int registryPort = freePort();
-        var config = new ServerConfig(dir, registryPort, 0, "tcp://127.0.0.1:0", Codes.hash(ORGANIZER_CODE));
+        var config = new ServerConfig(dir, registryPort, 0, "tcp://127.0.0.1:0", "127.0.0.1:0", Codes.hash(ORGANIZER_CODE));
         try (FerForgeServer server = FerForgeServer.start(config, Clock.SYSTEM)) {
             BlockingQueue<RankingEvent> events = new LinkedBlockingQueue<>();
             try (var subscriber = new EventSubscriber(server.brokerUrl(), Topics.RANKING,

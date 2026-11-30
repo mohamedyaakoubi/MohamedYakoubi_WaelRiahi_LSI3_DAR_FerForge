@@ -5,6 +5,7 @@ import java.rmi.registry.LocateRegistry;
 import java.rmi.registry.Registry;
 import java.rmi.server.UnicastRemoteObject;
 import java.security.KeyPair;
+import java.time.Duration;
 import java.util.Hashtable;
 import javax.naming.Context;
 import javax.naming.InitialContext;
@@ -20,6 +21,7 @@ import tn.fss.ferforge.server.core.Engine;
 import tn.fss.ferforge.server.core.FeedbackStore;
 import tn.fss.ferforge.server.core.Journal;
 import tn.fss.ferforge.server.core.ServerKeys;
+import tn.fss.ferforge.server.presence.PresenceService;
 import tn.fss.ferforge.server.rmi.OrganizerServiceImpl;
 import tn.fss.ferforge.server.rmi.ScoreServiceImpl;
 
@@ -41,12 +43,13 @@ public final class FerForgeServer implements AutoCloseable {
     private final Registry registry;
     private final ScoreServiceImpl scoreService;
     private final OrganizerServiceImpl organizerService;
+    private final PresenceService presence;
     private final String brokerUrl;
     private final int registryPort;
 
     private FerForgeServer(BrokerService broker, EventPublisher publisher, Journal journal, FeedbackStore feedback,
                            Registry registry, ScoreServiceImpl scoreService, OrganizerServiceImpl organizerService,
-                           String brokerUrl, int registryPort) {
+                           PresenceService presence, String brokerUrl, int registryPort) {
         this.broker = broker;
         this.publisher = publisher;
         this.journal = journal;
@@ -54,6 +57,7 @@ public final class FerForgeServer implements AutoCloseable {
         this.registry = registry;
         this.scoreService = scoreService;
         this.organizerService = organizerService;
+        this.presence = presence;
         this.brokerUrl = brokerUrl;
         this.registryPort = registryPort;
     }
@@ -79,6 +83,14 @@ public final class FerForgeServer implements AutoCloseable {
             }
         });
         engine.publishCurrentRanking(); // the broker restarted with the server: screens catch up from this (ADR 0013)
+        PresenceService presence = PresenceService.start(config.presenceAddress(), engine::publicKeyOf, engine::judgeIds, clock,
+                Duration.ofSeconds(2), event -> {
+                    try {
+                        publisher.publish(Topics.PRESENCE, event.toJson());
+                    } catch (Exception e) {
+                        throw new IllegalStateException("publish failed", e);
+                    }
+                });
         ScoreServiceImpl scoreService = new ScoreServiceImpl(config.objectPort(), engine);
         OrganizerServiceImpl organizerService = new OrganizerServiceImpl(config.objectPort(), engine);
 
@@ -89,12 +101,12 @@ public final class FerForgeServer implements AutoCloseable {
         context.rebind(OrganizerService.JNDI_NAME, organizerService);
         context.close();
 
-        System.out.printf("Fer forge server ready: RMI registry port %d, service port %d, broker %s, "
+        System.out.printf("Fer forge server ready: RMI registry port %d, service port %d, broker %s, presence port %d, "
                         + "record has %d entries, server key fingerprint %s%n",
-                registryPort, config.objectPort(), brokerUrl, journal.size(),
+                registryPort, config.objectPort(), brokerUrl, presence.port(), journal.size(),
                 Fingerprints.sha256Hex(serverKeys.getPublic().getEncoded()).substring(0, 16));
         return new FerForgeServer(broker, publisher, journal, feedback, registry, scoreService, organizerService,
-                brokerUrl, registryPort);
+                presence, brokerUrl, registryPort);
     }
 
     /** JNDI over the RMI registry, as in the course's TP5. */
@@ -119,6 +131,7 @@ public final class FerForgeServer implements AutoCloseable {
 
     @Override
     public void close() throws Exception {
+        presence.close();
         UnicastRemoteObject.unexportObject(scoreService, true);
         UnicastRemoteObject.unexportObject(organizerService, true);
         UnicastRemoteObject.unexportObject(registry, true);
