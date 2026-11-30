@@ -1,5 +1,7 @@
 package tn.fss.ferforge.bot;
 
+import java.net.InetSocketAddress;
+import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,8 +17,10 @@ import tn.fss.ferforge.common.crypto.ClientIdentity;
 import tn.fss.ferforge.common.dto.EnrollResult;
 import tn.fss.ferforge.common.dto.RoundView;
 import tn.fss.ferforge.common.dto.TeamView;
+import tn.fss.ferforge.common.presence.Heartbeat;
 import tn.fss.ferforge.common.security.SerialFilters;
 import tn.fss.ferforge.judge.Delivery;
+import tn.fss.ferforge.judge.HeartbeatSender;
 import tn.fss.ferforge.judge.JudgeClient;
 import tn.fss.ferforge.judge.Outbox;
 import tn.fss.ferforge.messaging.EventSubscriber;
@@ -29,15 +33,18 @@ import tn.fss.ferforge.messaging.Topics;
  * sent through RMI. By default it measures two delays for N1: from "send" until the server's signed
  * receipt is back, and from "send" until the ranking that includes the evaluation arrives through
  * JMS, which is what a projector shows. With an outbox folder it sends through the judge app's
- * outbox instead ({@link OutboxRun}), to watch a server restart from the judge's side. The
- * enrollment code comes from the environment and is never printed.
+ * outbox instead ({@link OutboxRun}), to watch a server restart from the judge's side. In both
+ * modes it sends a signed heartbeat every 2 s from enrollment to the end of the run, like the judge
+ * app (F7). The enrollment code comes from the environment and is never printed.
  *
  * <p>Environment: {@code FERFORGE_HOST} (server address, default localhost),
  * {@code FERFORGE_ENROLL_CODE} (required), {@code FERFORGE_SCORES} (at most this many evaluations,
  * default every team), {@code FERFORGE_PAUSE_MS} (pause between evaluations, default 250),
  * {@code FERFORGE_SEED} (random seed, written in the results so a run can be replayed),
  * {@code FERFORGE_RESULT} (results file, default judge-bot-result.txt), {@code FERFORGE_OUTBOX_DIR}
- * (outbox mode) and {@code FERFORGE_PATIENCE_S} (how long the outbox mode keeps sending, default 180).
+ * (outbox mode), {@code FERFORGE_PATIENCE_S} (how long the outbox mode keeps sending, default 180)
+ * and {@code FERFORGE_STAY_S} (how long the bot keeps sending heartbeats after its evaluations,
+ * default 0).
  */
 public final class JudgeBot {
 
@@ -70,6 +77,7 @@ public final class JudgeBot {
         Path resultFile = Path.of(env.getOrDefault("FERFORGE_RESULT", "judge-bot-result.txt"));
         String outboxDir = env.getOrDefault("FERFORGE_OUTBOX_DIR", "").trim();
         long patienceMillis = Long.parseLong(env.getOrDefault("FERFORGE_PATIENCE_S", "180")) * 1000;
+        long stayMillis = Long.parseLong(env.getOrDefault("FERFORGE_STAY_S", "0")) * 1000;
         Random random = new Random(seed);
 
         List<String> lines = new ArrayList<>();
@@ -77,8 +85,8 @@ public final class JudgeBot {
         lines.add("server: " + host + ", pause: " + pauseMillis + " ms, seed: " + seed + (outboxDir.isEmpty() ? "" : ", outbox mode"));
         int exit;
         try {
-            exit = outboxDir.isEmpty() ? measure(host, code, most, pauseMillis, random, lines)
-                    : withOutbox(host, code, most, pauseMillis, patienceMillis, random, Path.of(outboxDir), lines);
+            exit = outboxDir.isEmpty() ? measure(host, code, most, pauseMillis, stayMillis, random, lines)
+                    : withOutbox(host, code, most, pauseMillis, patienceMillis, stayMillis, random, Path.of(outboxDir), lines);
         } catch (Stop stop) {
             System.err.println(stop.getMessage());
             exit = stop.exitCode;
@@ -102,20 +110,39 @@ public final class JudgeBot {
         return round;
     }
 
-    private static int withOutbox(String host, String code, int most, long pauseMillis, long patienceMillis, Random random,
-                                  Path folder, List<String> lines) throws Exception {
-        JudgeClient client = JudgeClient.connect(host, 1099, ClientIdentity.inMemory());
-        RoundView round = start(client, code, lines);
-        Outbox outbox = Outbox.open(folder.resolve("judge-bot-outbox.json"));
-        Delivery delivery = new Delivery(outbox, null, () -> JudgeClient.lookUp(host, 1099), client::pinnedServerKey,
-                random::nextDouble);
-        OutboxRun run = new OutboxRun(client, outbox, delivery, random, Thread::sleep);
-        lines.addAll(run.run(round, most, pauseMillis, patienceMillis));
-        return run.allReceived() ? 0 : 1;
+    /** Heartbeats to the presence port; started once the bot has enrolled, so the first goes at once. */
+    private static HeartbeatSender heartbeats(String host, ClientIdentity identity) throws SocketException {
+        return new HeartbeatSender(new InetSocketAddress(host, Heartbeat.PORT), identity, System::currentTimeMillis);
     }
 
-    private static int measure(String host, String code, int most, long pauseMillis, Random random, List<String> lines)
-            throws Exception {
+    /** Keeps the heartbeats going a while after the evaluations, so the console can be watched. */
+    private static void stay(long stayMillis, List<String> lines) throws InterruptedException {
+        if (stayMillis > 0) {
+            Thread.sleep(stayMillis);
+            lines.add("kept sending heartbeats for " + stayMillis / 1000 + " s after the evaluations");
+        }
+    }
+
+    private static int withOutbox(String host, String code, int most, long pauseMillis, long patienceMillis, long stayMillis,
+                                  Random random, Path folder, List<String> lines) throws Exception {
+        ClientIdentity identity = ClientIdentity.inMemory();
+        JudgeClient client = JudgeClient.connect(host, 1099, identity);
+        try (HeartbeatSender beats = heartbeats(host, identity)) {
+            RoundView round = start(client, code, lines);
+            beats.start();
+            Outbox outbox = Outbox.open(folder.resolve("judge-bot-outbox.json"));
+            Delivery delivery = new Delivery(outbox, null, () -> JudgeClient.lookUp(host, 1099), client::pinnedServerKey,
+                    random::nextDouble);
+            OutboxRun run = new OutboxRun(client, outbox, delivery, random, Thread::sleep);
+            List<String> results = run.run(round, most, pauseMillis, patienceMillis);
+            stay(stayMillis, lines);
+            lines.addAll(results);
+            return run.allReceived() ? 0 : 1;
+        }
+    }
+
+    private static int measure(String host, String code, int most, long pauseMillis, long stayMillis, Random random,
+                               List<String> lines) throws Exception {
         Delays toReceipt = new Delays();
         Delays toRanking = new Delays();
         int attempted = 0;
@@ -123,10 +150,13 @@ public final class JudgeBot {
         int verified = 0;
         int conflicts = 0;
         Map<Long, Long> arrivals = new ConcurrentHashMap<>();
+        ClientIdentity identity = ClientIdentity.inMemory();
         try (EventSubscriber subscriber = new EventSubscriber("tcp://" + host + ":61616", Topics.RANKING,
-                json -> arrivals.put(RankingEvent.fromJson(json).seq(), System.nanoTime()))) {
-            JudgeClient client = JudgeClient.connect(host, 1099, ClientIdentity.inMemory());
+                json -> arrivals.put(RankingEvent.fromJson(json).seq(), System.nanoTime()));
+             HeartbeatSender beats = heartbeats(host, identity)) {
+            JudgeClient client = JudgeClient.connect(host, 1099, identity);
             RoundView round = start(client, code, lines);
+            beats.start();
             lines.add("team  send-to-receipt ms  send-to-ranking ms  record position  receipt verified");
             for (TeamView team : round.teams().subList(0, Math.min(most, round.teams().size()))) {
                 attempted++;
@@ -156,6 +186,7 @@ public final class JudgeBot {
                         sent.receipt().position(), sent.receiptVerified() ? "yes" : "NO"));
                 Thread.sleep(pauseMillis);
             }
+            stay(stayMillis, lines);
         }
         lines.add(String.format(Locale.ROOT, "accepted %d of %d (%d refused as own team), receipts verified %d, rankings received %d",
                 accepted, attempted, conflicts, verified, toRanking.count()));
