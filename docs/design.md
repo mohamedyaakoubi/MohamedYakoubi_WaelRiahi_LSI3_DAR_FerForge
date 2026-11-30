@@ -106,7 +106,7 @@ Two groups of people. The few who **run** an event install an app and join the p
 
 | Person | Uses | Reaches the cloud machine through | Installs |
 |---|---|---|---|
-| Organizer (for peer review: the teacher) | organizer tool, then the organizer console | private network, RMI | Java app and Tailscale |
+| Organizer (for peer review: the teacher) | organizer tool or the organizer console | private network: RMI for commands, JMS for presence and the ranking | Java app and Tailscale |
 | Judge (a jury member scoring teams) | judge app | private network, RMI | Java app and Tailscale |
 | Room screen (the projector in the room) | projector app | private network, JMS | Java app and Tailscale |
 | Peer (a student reviewing another team) | peer-review form on the public page | the public page, HTTPS | nothing |
@@ -133,9 +133,9 @@ The desktop side exists because the course's technologies (RMI, JMS, CORBA, sock
 
 ## 6. Interfaces (first version, completed slice by slice)
 
-- RMI: `ScoreService` (enroll, current round, submit a signed evaluation) and `OrganizerService` (bind the organizer's key once, then signed commands: create-event, issue-codes, revoke-code, set-on-time, open-round, extend-round, close-round, status), exported on fixed ports with TLS socket factories and registered under JNDI names.
-- JMS topics: ranking (the broker keeps its last message, so a screen that starts or reconnects catches up at once: ADR 0013), rounds, presence, audit head; JSON text messages only.
-- UDP heartbeat: judge id, sequence number, monotonic milliseconds, HMAC.
+- RMI: `ScoreService` (enroll, current round, submit a signed evaluation) and `OrganizerService` (bind the organizer's key once, then signed commands: create-event, issue-codes, revoke-code, set-on-time, open-round, extend-round, close-round, status, progress), exported on fixed ports with TLS socket factories and registered under JNDI names.
+- JMS topics: ranking (the broker keeps its last message, so a screen that starts or reconnects catches up at once: ADR 0013), presence (who is online and the refused heartbeats, every 2 seconds; also kept by the broker), rounds, audit head; JSON text messages only.
+- UDP heartbeat (slice S4): judge id, sequence number and an Ed25519 signature made with the judge's enrollment key, at most 512 bytes, to port 9876 on the private network, every 2 seconds. It carries no time from the laptop: the server dates it with its own monotonic clock, and the sequence number only has to grow (ADR 0015, which replaces the HMAC of the first version).
 - TCP bridge protocol: one JSON request and one JSON answer per line.
 - CORBA IDL: module `FerForge` with the analysis interface.
 - HTTP: ranking, audit record pages, a WebSocket for live events.
@@ -190,6 +190,7 @@ What each kind of data is, where it lives and how it is protected (ASVS v5.0.0-1
 | The words of an evaluation (comments, final comment, bonus reasons) | The judge's outbox until the receipt (ADR 0014), then the server's feedback store (ADR 0012) | The judge, then the organizer; a team sees its own feedback without judge ids (slice S9) | Owner-only file on the laptop; never in the record or on the ledger, which hold only their fingerprint | Off the laptop at the receipt; on the server for the event |
 | Marks and ticked bonus boxes | The record | Anyone who runs the audit | Signed by the judge, chained, anchored | The event and its audit |
 | Judge ids | The record | Anyone who runs the audit | Pseudonyms chosen by the organizer; names never reach the server | The event |
+| Presence (who is online, seconds since last seen, refused heartbeats) | The server's memory, sent every 2 seconds on the presence topic | The organizer's console, on the private network | Never written to the record; heartbeats are signed, so nobody can make an absent judge look present | Live only: empty after a restart |
 | Receipts | The judge's outbox | The judge | Signed by the server: the judge's proof | Kept |
 
 ## 12. When something fails
@@ -198,3 +199,5 @@ What each kind of data is, where it lives and how it is protected (ASVS v5.0.0-1
 - **The server restarts.** It rebuilds its whole state from the record; an open round resumes with the time it had left, never more (S2). The judges' apps look the service up again through JNDI, and the server publishes the current ranking once at start.
 - **The broker restarts, or the network to it breaks.** Screens reconnect by themselves (ActiveMQ's failover transport), say "reconnecting" with the age of what they show, and catch up from the broker's last ranking (ADR 0013).
 - **A screen starts in the middle of a round.** The broker hands it the last ranking when it subscribes.
+- **A judge's laptop sleeps, or its heartbeats are lost.** UDP promises no delivery, so one lost heartbeat changes nothing: a judge shows "away" only after 6 seconds without one (three missed), with the seconds since the last one (S4).
+- **The organizer's console loses the broker.** It reconnects like the screens, says so in its footer, and catches up from the broker's last presence picture and ranking (S4).
