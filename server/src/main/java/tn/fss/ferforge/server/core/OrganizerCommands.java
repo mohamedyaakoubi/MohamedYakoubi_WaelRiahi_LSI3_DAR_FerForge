@@ -88,6 +88,7 @@ final class OrganizerCommands {
                 case "extend-round" -> extendRound(args, command.seq());
                 case "close-round" -> closeRound(args, command.seq());
                 case "status" -> status();
+                case "progress" -> progress();
                 default -> CommandResult.refused("unknown command");
             };
         } catch (Refusal | IllegalArgumentException e) {
@@ -255,6 +256,21 @@ final class OrganizerCommands {
             data.put("missing", String.valueOf(Math.max(0, expected - done)));
         }
         return CommandResult.done("status", data);
+    }
+
+    /** For the console (F17): per enrolled judge, evaluations done and owed in the current round, own team left out. */
+    private CommandResult progress() {
+        Round round = state.round();
+        if (round == null) {
+            return CommandResult.done("no round yet", Map.of());
+        }
+        Map<String, String> data = new LinkedHashMap<>();
+        for (String judgeId : enrollment.judgeIds()) {
+            String ownTeam = enrollment.judge(judgeId).orElseThrow().ownTeam();
+            long owed = round.teams().stream().filter(team -> !team.equals(ownTeam)).count();
+            data.put(judgeId, scoring.evaluationsBy(round.id(), judgeId) + "/" + owed);
+        }
+        return CommandResult.done("round " + round.id(), data);
     }
 
     private static String id(Object value, String what) {

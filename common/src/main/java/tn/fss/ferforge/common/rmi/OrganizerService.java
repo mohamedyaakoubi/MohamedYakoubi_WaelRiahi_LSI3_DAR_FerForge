@@ -14,7 +14,7 @@ import tn.fss.ferforge.common.dto.SignedCommand;
  * onTime}], grid), {@code issue-codes} (judges [{judgeId, ownTeam}], validityHours),
  * {@code revoke-code} (judgeId), {@code set-on-time} (teamId, onTime), {@code open-round}
  * (roundId, durationSeconds, optional teams), {@code extend-round} (roundId, extraSeconds,
- * reason), {@code close-round} (roundId), {@code status} (none).
+ * reason), {@code close-round} (roundId), {@code status} (none), {@code progress} (none).
  */
 public interface OrganizerService extends Remote {
 

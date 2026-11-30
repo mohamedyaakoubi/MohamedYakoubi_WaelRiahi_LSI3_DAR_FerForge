@@ -86,6 +86,10 @@ final class Scoring {
         return evaluated.stream().filter(key -> key.startsWith(roundId + "|")).count();
     }
 
+    long evaluationsBy(String roundId, String judgeId) {
+        return evaluated.stream().filter(key -> key.startsWith(roundId + "|" + judgeId + "|")).count();
+    }
+
     /** Fields missing, oversized or of the wrong shape are refused before any lookup (threat model T13, T28). */
     private static boolean malformed(SignedScore s) {
         if (s == null || s.scoreId() == null || !SCORE_ID.matcher(s.scoreId()).matches()
