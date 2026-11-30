@@ -99,4 +99,17 @@ class JudgeSessionTest {
         presence.setSoTimeout((int) HeartbeatSender.EVERY_MILLIS + 500);
         assertThrows(SocketTimeoutException.class, () -> presence.receive(packet), "no heartbeat after the close");
     }
+
+    // ------------------------------------------------------------------ a closed session
+
+    @Test
+    void afterTheCloseNothingLeavesTheOutboxAndWakingDoesNoHarm() throws Exception {
+        JudgeSession session = open(ClientIdentity.inMemory(), () -> { });
+        assertTrue(session.client.enroll("GOOD-CODE").accepted());
+        session.close();
+        outbox.add(session.client.sign("team-a", Map.of("idea", 20), Feedback.none()), System.currentTimeMillis());
+        session.wake(); // a click that reaches an old session after a reconnect
+        Thread.sleep(1_000);
+        assertEquals(Outbox.State.WAITING, outbox.latest("R1", "team-a").orElseThrow().state());
+    }
 }
