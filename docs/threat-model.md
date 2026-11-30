@@ -44,7 +44,7 @@ Honest judge; dishonest judge (wants to change, add or late-submit scores); team
 | T10 | R | The organizer denies having extended a round. | Extensions are records with a reason, anchored. | S4, S6 tests |
 | T11 | I | A reviewed team learns who reviewed them. | Judge ids are pseudonyms chosen by the organizer, and names never reach the server: only the organizer (the teacher in peer review) can map an id to a person. Team-facing views and exports leave the id out. | `OrganizerTest` (S2: ids are the organizer's); S9 views |
 | T12 | I | Network eavesdropping on scores. | Private network plus TLS. | S1, S11 checks |
-| T13 | D | Flooding the server with scores or heartbeats. | A malformed score (missing field, field over 64 characters, odd score id, signature of the wrong size) is refused before any lookup or write (S1); per-judge rate limits; signed heartbeats (HMAC) dropped cheaply when invalid. | `ScoringTest` (S1); S3, S4 tests |
+| T13 | D | Flooding the server with scores or heartbeats. | A malformed score (missing field, field over 64 characters, odd score id, signature of the wrong size) is refused before any lookup or write (S1); a judge keeps at most one evaluation per team, and apps wait longer after each failed try (T35, S3); heartbeats pass cheap checks (size, rate per address, known judge, new number) before their Ed25519 signature is checked (T40, S4). **Not built yet:** a per-judge limit on RMI calls, so an enrolled judge's own app could still call often; it is part of the security pass (S10). | `ScoringTest` (S1); `DeliveryTest` (S3); `PresenceListenerTest` (S4) |
 | T14 | D | Someone spends the AI budget. | Server-side metering with caps per user, per day and in total; refusal before the call. | S8 tests |
 | T15 | E | A judge, or anyone on the private network, calls organizer operations (opens, extends or closes a round, issues codes). | A separate remote interface; every organizer command is signed with the organizer's key, bound once with a bootstrap code; no default organizer. | `OrganizerTest` (S2) |
 | T16 | I | A secret (key, password, token) lands in the repository or a log. | Secrets only in local or cloud secret storage; keys loaded by one function that never prints them; secret scan before the repository is published. | S0 ignore rules; S10 scan |
@@ -69,6 +69,11 @@ Honest judge; dishonest judge (wants to change, add or late-submit scores); team
 | T35 | D | After a network cut, every judge's app resends at once and floods the server. | Each app waits longer after each failed try (1 s doubling to 30 s, with a random part), keeps one evaluation per team, and sends one at a time. | `DeliveryTest` (S3) |
 | T36 | T | An evaluation left over in the outbox is sent into a later round. | The round id and the round nonce are inside the signature; the server refuses it as an evaluation for another round. | `ScoringTest` (S1, S2), `DeliveryTest` (S3) |
 | T37 | D | The broker restarts or the network to it breaks, and the room screen keeps showing an old ranking as if it were live. | The projector reconnects on its own, says "reconnecting" with the age of what it shows, and gets the current ranking as soon as it is back: the broker keeps the last ranking, and the server publishes it again at start. | `CatchUpTest`, `ProjectorStatusTest` (S3) |
+| T38 | S | A forged heartbeat makes an absent judge look present. | Each heartbeat is signed with the judge's own key (the one bound at enrollment); a heartbeat from an unknown judge or with a bad signature is dropped and counted. | `HeartbeatTest`, `PresenceListenerTest` (S4) |
+| T39 | T | A captured heartbeat is sent again later to keep a judge "online". | Each judge's heartbeats carry a sequence number that must grow; an old or repeated number is dropped and counted. | `PresenceTest`, `PresenceListenerTest` (S4) |
+| T40 | D | A flood of UDP packets on the presence port eats the server's time. | The port listens on the private network only. A packet over 512 bytes, or from an unknown judge, is dropped before any signature check; each address may send at most 5 packets a second. | `HeartbeatTest`, `PresenceListenerTest` (S4) |
+| T41 | I | Presence shows who judges, to people who should not know. | Judge ids are pseudonyms chosen by the organizer; presence travels only on the private network (JMS) to the organizer's console and is never written to the record. | Design section 11 (S4) |
+| T42 | E | Someone other than the organizer uses the console to open, extend or close a round. | The console signs every command with the organizer's key from its owner-only file, as the command-line tool does; the server refuses any other signature (T15). The console has no command path of its own: it sends through the same `OrganizerClient`. | `OrganizerTest`, `OrganizerClientTest` (S2) |
 
 ## 4b. Failure rows (slice S1)
 
@@ -127,6 +132,25 @@ Read from the OWASP ASVS repository, `5.0/en` (chapters V2, V6, V8). Level 1 and
 - v5.0.0-15.1.3 and 15.2.2 (costly functions named and defended): resends wait longer each time and are capped; the broker keeps one message per topic for catch-up, not a history.
 - v5.0.0-16.5.2 and 16.5.3 (keep working safely when a resource fails, never fail open): the outbox, the reconnecting projector, and "received" only with a verified receipt.
 - Related: v5.0.0-12.3.4 asks internal services to trust only specific keys for TLS; S3 applies the same idea to the server's signing key (pinned at enrollment). TLS itself comes in S11.
+
+## 4g. Failure rows (slice S4)
+
+| Failure | Effect without a defence | Defence | Verified by |
+|---|---|---|---|
+| UDP packets are lost (UDP promises no delivery) | A present judge flickers to "offline" | A judge is shown offline only after 6 s without a heartbeat (three missed) | `PresenceTest` |
+| A judge's laptop sleeps or loses the network | The organizer believes the judge is still there | After 6 s without a heartbeat the judge shows offline, with the time last seen | `PresenceTest`, two-machine run |
+| The server restarts | Presence is lost | Presence is live state, not record: it is empty after a start and fills again within 2 s, as heartbeats arrive (the judges' keys come back from the record) | `PresenceTest`, two-machine run |
+| The console loses the broker | Presence and progress freeze on the screen | The console reconnects by itself and catches up from the broker's last presence message (as in ADR 0013), and says when it is reconnecting | `ConsoleModelTest`, `BrokerSetupTest`, two-machine run |
+| A judge's clock is wrong | Last-seen times are wrong | Only the server's own monotonic clock dates a heartbeat; a heartbeat carries no time from the laptop | `HeartbeatTest`, `PresenceTest` |
+| A judge's clock is set back, then the app restarts | The app's new sequence numbers start below the last one the server saw | Its heartbeats are dropped as old until the laptop's clock passes that point, so the judge looks away for that long, and the drops show under "old or repeated sequence number". **Accepted:** accepting a lower number again would let a captured heartbeat be replayed (T39); the effect is limited to presence, and scores do not use it. Within one run the numbers always grow, whatever the clock does. | `HeartbeatSenderTest` |
+
+## 4h. ASVS 5.0.0 requirements checked in slice S4
+
+- v5.0.0-2.4.1 (anti-automation): at most 5 heartbeats a second per address, packets over 512 bytes dropped.
+- v5.0.0-15.1.3 and 15.2.2 (costly functions named and defended): the cheap checks (size, known judge, sequence) run before the signature check.
+- v5.0.0-11.6.1 (approved signature algorithms): heartbeats are signed with Ed25519, like evaluations.
+- v5.0.0-16.3.3 (attempts to bypass security controls are logged): dropped heartbeats are counted by reason and shown to the organizer.
+- v5.0.0-8.2.1 (function-level access): every console action is a command signed by the organizer (T15, T42).
 
 ## 5. ASVS 5.0.0 chapters in scope
 
