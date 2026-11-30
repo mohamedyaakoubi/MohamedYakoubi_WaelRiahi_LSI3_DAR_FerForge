@@ -7,7 +7,8 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Runs delivery passes on one background thread (ADR 0014): at once when an evaluation is added,
- * otherwise after the wait the last pass asked for. The window is told after each pass.
+ * otherwise after the wait the last pass asked for. The window is told after each pass. Once
+ * closed, it plans nothing more: a late click or a pass that was running is ignored.
  */
 final class DeliveryLoop implements AutoCloseable {
 
@@ -37,6 +38,9 @@ final class DeliveryLoop implements AutoCloseable {
     }
 
     private synchronized void schedule(long delayMillis) {
+        if (executor.isShutdown()) {
+            return;
+        }
         if (next != null) {
             next.cancel(false);
         }
