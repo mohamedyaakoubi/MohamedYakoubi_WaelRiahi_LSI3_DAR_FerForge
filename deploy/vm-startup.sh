@@ -44,7 +44,7 @@ if [ -n "$IMAGE" ]; then
   mkdir -p /var/lib/ferforge && chown 10001 /var/lib/ferforge
   # Ports are published on the private-network address only; the cloud firewall also blocks them.
   docker run -d --name ferforge-server --restart unless-stopped \
-    -p "$TS_IP:1099:1099" -p "$TS_IP:1100:1100" -p "$TS_IP:61616:61616" \
+    -p "$TS_IP:1099:1099" -p "$TS_IP:1100:1100" -p "$TS_IP:61616:61616" -p "$TS_IP:9876:9876/udp" \
     -v /var/lib/ferforge:/data \
     -e FERFORGE_DATA="/data/$EVENT_FOLDER" \
     -e FERFORGE_RMI_HOSTNAME="$TS_IP" \
