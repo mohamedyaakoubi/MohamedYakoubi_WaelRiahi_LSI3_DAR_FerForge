@@ -4,7 +4,7 @@ A distributed jury system for hackathons, project defences and peer reviews. Jud
 
 Mini project of the course *Développement d'applications réparties* (LSI 3, Faculté des Sciences de Sfax, 2026-2027).
 
-> Status: in progress. Running so far: the organizer creates an event from a grading grid, issues one-time codes and opens rounds; judges evaluate with that grid, signed, over RMI; the server applies the peer-review rules, records every change and pushes the ranking to the projector through JMS. When the network or the server stops, a judge's evaluations wait on the laptop and leave when it is back, and screens reconnect and catch up by themselves. Later slices add presence, the audit tool, the ledger anchoring, the fairness service and the public page.
+> Status: in progress. Running so far: the organizer creates an event from a grading grid, issues one-time codes and opens rounds; judges evaluate with that grid, signed, over RMI; the server applies the peer-review rules, records every change and pushes the ranking to the projector through JMS. When the network or the server stops, a judge's evaluations wait on the laptop and leave when it is back, and screens reconnect and catch up by themselves. Each judge's app sends a signed heartbeat over UDP, and the organizer's console shows who is here and what each judge still owes. Later slices add the audit tool, the ledger anchoring, the fairness service and the public page.
 
 ## How it works, in short
 
@@ -35,7 +35,7 @@ You need JDK 25 (for example Eclipse Temurin 25). The Maven wrapper downloads th
 ./mvnw verify          # Windows: mvnw.cmd verify
 ```
 
-This builds the seven modules and runs every test, including one test that starts the whole skeleton (registry, server, broker) in one JVM. Mutation testing, which checks that the tests catch planted faults, runs after an install:
+This builds the eight modules and runs every test, including one test that starts the whole skeleton (registry, server, broker) in one JVM. Mutation testing, which checks that the tests catch planted faults, runs after an install:
 
 ```
 ./mvnw install
@@ -45,10 +45,11 @@ This builds the seven modules and runs every test, including one test that start
 | Module | What it is |
 |---|---|
 | `common` | Values sent over RMI, the remote interfaces, grids, canonical JSON, Ed25519 signatures, the deserialization allow-list |
-| `messaging` | The live ranking on a JMS topic: publisher, subscriber, event format |
-| `server` | The score server: enrollment, organizer commands, rounds, scoring and peer-review rules, the hash-chained record, RMI and JNDI, the embedded broker |
-| `organizer-app` | The organizer's command-line tool: event, codes, rounds, status |
-| `judge-app` | The judge's window (JavaFX), built from the round's grid |
+| `messaging` | The live ranking and presence on JMS topics: publisher, reconnecting subscriber, event formats |
+| `server` | The score server: enrollment, organizer commands, rounds, scoring and peer-review rules, the hash-chained record, RMI and JNDI, the embedded broker, presence over UDP |
+| `organizer-app` | The organizer's command-line tool: event, codes, rounds, status, progress |
+| `organizer-console` | The organizer's window (JavaFX): who is here, what each judge still owes, the round's controls |
+| `judge-app` | The judge's window (JavaFX), built from the round's grid; its outbox and its heartbeats |
 | `projector-app` | The room's live ranking (JavaFX) |
 | `judge-bot` | A judge without a window, for delay measurements and load tests |
 
@@ -77,17 +78,19 @@ The folder `grids` holds grading grids (the course's peer-review grid, with the 
 
 3. Open the projector: `./mvnw -pl projector-app javafx:run`. Started in the middle of a round, it shows the current ranking at once. If the server or the network stops, its footer says since when it is reconnecting and how old the ranking on screen is, and it comes back by itself.
 
-4. Open the judge app: `./mvnw -pl judge-app javafx:run`. Press **Connect**, type your code, press **Enroll**, pick a team, fill in the form and press **Sign and send**. The form follows the grid: a comment becomes required for a mark of 0, the full mark or below half, and a peer-review grid asks for a final comment in two parts. **Sign and send** first saves the signed evaluation on your laptop (an outbox), then sends it. The list under the form shows each evaluation of the round: waiting, received (with its record entry, receipt verified) or refused, with the reason. If the network or the server stops, the evaluations wait and leave by themselves when it is back; a red line warns while one still waits near the close. The server's key is pinned when you enroll, and a server with another key is refused. The projector updates as soon as the server has an evaluation.
+4. Open the judge app: `./mvnw -pl judge-app javafx:run`. Press **Connect**, type your code, press **Enroll**, pick a team, fill in the form and press **Sign and send**. The form follows the grid: a comment becomes required for a mark of 0, the full mark or below half, and a peer-review grid asks for a final comment in two parts. **Sign and send** first saves the signed evaluation on your laptop (an outbox), then sends it. The list under the form shows each evaluation of the round: waiting, received (with its record entry, receipt verified) or refused, with the reason. If the network or the server stops, the evaluations wait and leave by themselves when it is back; a red line warns while one still waits near the close. The server's key is pinned when you enroll, and a server with another key is refused. The projector updates as soon as the server has an evaluation. Once enrolled, the app sends a heartbeat every 2 seconds, signed with your key, so the organizer sees you are here.
 
-5. Or let the bot evaluate every team and measure the delays:
+5. Open the organizer's console: `./mvnw -pl organizer-console javafx:run`. Press **Connect**; the first time, type the bootstrap code and press **Enroll** (it uses the same key file as the command-line tool, so a key bound with the tool works here too). The table lists every judge: "here", "away, last seen N s ago" (no heartbeat for 6 seconds) or "never seen", with the evaluations done out of those owed in the current round. Under it, the heartbeats the server refused, by reason. The buttons open, extend (with a reason, written to the record) and close a round, mark a team late or on time, and issue a code into a file you choose; the code is never shown. The footer says whether the screen is live or since when it is reconnecting.
+
+6. Or let the bot evaluate every team and measure the delays:
 
    ```
    FERFORGE_HOST=localhost FERFORGE_ENROLL_CODE="the judge's code" java -jar judge-bot/target/ferforge-judge-bot.jar
    ```
 
-   With `FERFORGE_OUTBOX_DIR` set to a folder, the bot sends through the judge app's outbox instead, and writes when each evaluation was made, when the server answered and how many tries it took: run it while the server restarts to see the outbox at work.
+   With `FERFORGE_OUTBOX_DIR` set to a folder, the bot sends through the judge app's outbox instead, and writes when each evaluation was made, when the server answered and how many tries it took: run it while the server restarts to see the outbox at work. In both modes the bot sends a heartbeat every 2 seconds from enrollment to the end, like the judge app; `FERFORGE_STAY_S` keeps it going that many seconds after the evaluations, to watch it on the console.
 
-To use another computer, set `FERFORGE_HOST` to the server's address before starting the organizer tool, the judge app, the projector or the bot.
+To use another computer, set `FERFORGE_HOST` to the server's address before starting the organizer tool, the console, the judge app, the projector or the bot.
 
 ### Organizer commands
 
@@ -102,6 +105,7 @@ To use another computer, set `FERFORGE_HOST` to the server's address before star
 | `extend-round ROUND SECONDS REASON...` | Gives a round more time; the reason is written to the record |
 | `close-round ROUND` | Closes a round before its time is up |
 | `status` | Event, codes, judges, round, time left, evaluations done and missing |
+| `progress` | For each judge, the evaluations done out of those owed in the current round (a reviewer's own team is not owed) |
 
 Every command is signed with the organizer's key (kept in `~/.ferforge/organizer.properties`) and numbered; the server accepts a number only once.
 
@@ -114,11 +118,12 @@ Every command is signed with the organizer's key (kept in `~/.ferforge/organizer
 | `FERFORGE_RMI_PORT` | `1099` | RMI registry |
 | `FERFORGE_OBJECT_PORT` | `1100` | The remote services |
 | `FERFORGE_BROKER_BIND` | `tcp://0.0.0.0:61616` | The JMS broker |
+| `FERFORGE_PRESENCE_BIND` | `0.0.0.0:9876` | The UDP port of the judges' heartbeats |
 | `FERFORGE_RMI_HOSTNAME` | chosen by Java | The address written into RMI stubs, which clients call back; on the cloud machine, its private-network address |
 
 ## Deployment
 
-The server runs as a container on one cloud machine ([deploy/server.Dockerfile](deploy/server.Dockerfile), [deploy/vm-startup.sh](deploy/vm-startup.sh)). Its RMI and JMS ports are published on a private network (Tailscale) only and never face the internet; the machine itself has no SSH or RDP access from the internet.
+The server runs as a container on one cloud machine ([deploy/server.Dockerfile](deploy/server.Dockerfile), [deploy/vm-startup.sh](deploy/vm-startup.sh)). Its RMI, JMS and presence (UDP) ports are published on a private network (Tailscale) only and never face the internet; the machine itself has no SSH or RDP access from the internet.
 
 ## Team
 
