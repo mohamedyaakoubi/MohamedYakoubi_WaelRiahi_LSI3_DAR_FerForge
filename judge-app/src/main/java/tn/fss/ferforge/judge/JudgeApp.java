@@ -31,6 +31,7 @@ import tn.fss.ferforge.common.dto.Grid;
 import tn.fss.ferforge.common.dto.RoundView;
 import tn.fss.ferforge.common.dto.SignedScore;
 import tn.fss.ferforge.common.dto.TeamView;
+import tn.fss.ferforge.common.presence.Heartbeat;
 import tn.fss.ferforge.common.security.SerialFilters;
 
 /**
@@ -55,9 +56,7 @@ public final class JudgeApp extends Application {
     private final ListView<String> evaluations = new ListView<>();
     private ClientIdentity identity;
     private Outbox outbox;
-    private volatile JudgeClient client;
-    private volatile Delivery delivery;
-    private DeliveryLoop loop;
+    private volatile JudgeSession session;
     private EvaluationForm form;
     private RoundView round;
 
@@ -76,14 +75,14 @@ public final class JudgeApp extends Application {
         code.setPromptText("one-time code from the organizer");
         connect.setOnAction(e -> connect());
         enroll.setOnAction(e -> {
-            JudgeClient c = client;
+            JudgeSession s = session;
             String typed = code.getText().trim();
-            if (c == null) {
+            if (s == null) {
                 status.setText("Connect first");
                 return;
             }
             background(() -> {
-                var result = c.enroll(typed);
+                var result = s.client.enroll(typed);
                 Platform.runLater(() -> {
                     status.setText(result.accepted() ? "Enrolled as " + result.judgeId() : "Refused: " + result.reason());
                     code.clear();
@@ -133,27 +132,23 @@ public final class JudgeApp extends Application {
     private void connect() {
         String server = host.getText().trim();
         background(() -> {
-            JudgeClient connected = JudgeClient.connect(server, REGISTRY_PORT, identity);
-            RoundView view = connected.refreshRound();
+            JudgeSession opened = JudgeSession.open(server, REGISTRY_PORT, Heartbeat.PORT, identity, outbox, () -> Platform.runLater(this::showOutbox));
+            RoundView view = opened.client.refreshRound();
             Platform.runLater(() -> {
-                client = connected;
-                if (loop != null) {
-                    loop.close();
+                if (session != null) {
+                    session.close();
                 }
-                delivery = new Delivery(outbox, null, () -> JudgeClient.lookUp(server, REGISTRY_PORT), connected::pinnedServerKey,
-                        Math::random);
-                loop = new DeliveryLoop(delivery, () -> Platform.runLater(this::showOutbox));
-                loop.wake(); // evaluations left from an earlier session leave now
+                session = opened;
                 showRound(view);
             });
         });
     }
 
     private void refreshRound() {
-        JudgeClient c = client;
-        if (c != null) {
+        JudgeSession s = session;
+        if (s != null) {
             background(() -> {
-                RoundView view = c.refreshRound();
+                RoundView view = s.client.refreshRound();
                 Platform.runLater(() -> showRound(view));
             });
         }
@@ -198,8 +193,8 @@ public final class JudgeApp extends Application {
     }
 
     private void sendEvaluation() {
-        JudgeClient c = client;
-        if (c == null || form == null || team.getValue() == null) {
+        JudgeSession s = session;
+        if (s == null || form == null || team.getValue() == null) {
             status.setText("Connect first");
             return;
         }
@@ -212,9 +207,9 @@ public final class JudgeApp extends Application {
         Map<String, Integer> marks = form.marks();
         Feedback words = form.words();
         background(() -> {
-            SignedScore score = c.sign(teamId, marks, words);
+            SignedScore score = s.client.sign(teamId, marks, words);
             outbox.add(score, System.currentTimeMillis());
-            loop.wake();
+            s.wake();
             Platform.runLater(() -> {
                 status.setText("Saved on this laptop; sending it now");
                 buildForm(form.grid()); // a fresh form for the next team
@@ -224,14 +219,13 @@ public final class JudgeApp extends Application {
     }
 
     private void tick() {
-        JudgeClient c = client;
-        long left = c == null ? 0 : c.remainingMillis();
+        JudgeSession s = session;
+        long left = s == null ? 0 : s.client.remainingMillis();
         boolean open = round != null && round.open() && left > 0;
         countdown.setText(round == null || round.roundId().isEmpty() ? ""
                 : open ? "Time left: " + JudgeStatus.minutesAndSeconds(left) : "Round closed");
-        Delivery d = delivery;
         warning.setText(round == null ? "" : JudgeStatus.warning(outbox.entries(), round.roundId(), open, left,
-                d == null ? "" : d.problem()));
+                s == null ? "" : s.delivery.problem()));
     }
 
     private static void repeat(Duration every, Runnable action) {
@@ -261,8 +255,8 @@ public final class JudgeApp extends Application {
 
     @Override
     public void stop() {
-        if (loop != null) {
-            loop.close();
+        if (session != null) {
+            session.close();
         }
     }
 
