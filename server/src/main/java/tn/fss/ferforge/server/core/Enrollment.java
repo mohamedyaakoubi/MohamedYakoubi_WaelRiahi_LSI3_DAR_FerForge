@@ -8,6 +8,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import tn.fss.ferforge.common.crypto.Ed25519Keys;
 import tn.fss.ferforge.common.dto.EnrollResult;
 
@@ -103,6 +104,11 @@ final class Enrollment {
 
     Collection<Judge> judges() {
         return judges.values();
+    }
+
+    /** The ids of the judges who enrolled. */
+    Set<String> judgeIds() {
+        return Set.copyOf(judges.keySet());
     }
 
     int codesIssued() {
