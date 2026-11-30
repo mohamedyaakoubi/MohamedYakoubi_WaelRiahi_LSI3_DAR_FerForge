@@ -19,6 +19,7 @@
         <module>projector-app</module>
         <module>judge-bot</module>
         <module>organizer-app</module>
+        <module>organizer-console</module>
     </modules>
 
     <properties>
