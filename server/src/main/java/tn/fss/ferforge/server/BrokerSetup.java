@@ -17,14 +17,19 @@ final class BrokerSetup {
 
     private BrokerSetup() {}
 
+    /** The ranking and the presence topics keep their last message for each new subscriber. */
     static PolicyMap catchUpPolicy() {
-        PolicyEntry ranking = new PolicyEntry();
-        ranking.setTopic(Topics.RANKING);
-        ranking.setSubscriptionRecoveryPolicy(new LastImageSubscriptionRecoveryPolicy());
-        ranking.setAlwaysRetroactive(true);
         PolicyMap policies = new PolicyMap();
-        policies.setPolicyEntries(List.of(ranking));
+        policies.setPolicyEntries(List.of(keepsLastMessage(Topics.RANKING), keepsLastMessage(Topics.PRESENCE)));
         return policies;
+    }
+
+    private static PolicyEntry keepsLastMessage(String topic) {
+        PolicyEntry entry = new PolicyEntry();
+        entry.setTopic(topic);
+        entry.setSubscriptionRecoveryPolicy(new LastImageSubscriptionRecoveryPolicy());
+        entry.setAlwaysRetroactive(true);
+        return entry;
     }
 
     static BrokerService broker(String name) {

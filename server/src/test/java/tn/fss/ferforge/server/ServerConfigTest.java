@@ -45,4 +45,22 @@ class ServerConfigTest {
         assertEquals(2100, config.objectPort());
         assertEquals("tcp://127.0.0.1:0", config.brokerBind());
     }
+
+    @Test
+    void thePresencePortListensOnUdp9876UnlessSetOtherwise() {
+        ServerConfig defaults = ServerConfig.fromEnvironment(Map.of("FERFORGE_ORGANIZER_CODE", CODE));
+        assertEquals("0.0.0.0:9876", defaults.presenceBind());
+        assertEquals(9876, defaults.presenceAddress().getPort());
+        ServerConfig set = ServerConfig.fromEnvironment(Map.of("FERFORGE_ORGANIZER_CODE", CODE, "FERFORGE_PRESENCE_BIND", "127.0.0.1:7000"));
+        assertEquals(7000, set.presenceAddress().getPort());
+        assertEquals("127.0.0.1", set.presenceAddress().getHostString());
+    }
+
+    @Test
+    void aWrongPresenceAddressStopsTheStart() {
+        for (String wrong : new String[] {"9876", ":9876", "0.0.0.0:"}) {
+            assertEquals("FERFORGE_PRESENCE_BIND must look like 0.0.0.0:9876", assertThrows(IllegalArgumentException.class,
+                    () -> ServerConfig.fromEnvironment(Map.of("FERFORGE_ORGANIZER_CODE", CODE, "FERFORGE_PRESENCE_BIND", wrong))).getMessage(), wrong);
+        }
+    }
 }

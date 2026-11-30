@@ -28,4 +28,11 @@ class BrokerSetupTest {
         assertTrue(ranking.getSubscriptionRecoveryPolicy() instanceof LastImageSubscriptionRecoveryPolicy);
         assertTrue(ranking.isAlwaysRetroactive());
     }
+
+    @Test
+    void thePresenceTopicKeepsItsLastMessageForTheConsole() {
+        PolicyEntry presence = BrokerSetup.catchUpPolicy().getEntryFor(new ActiveMQTopic(Topics.PRESENCE));
+        assertTrue(presence.getSubscriptionRecoveryPolicy() instanceof LastImageSubscriptionRecoveryPolicy);
+        assertTrue(presence.isAlwaysRetroactive());
+    }
 }

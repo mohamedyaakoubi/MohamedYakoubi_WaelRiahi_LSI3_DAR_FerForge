@@ -2,6 +2,8 @@ package tn.fss.ferforge.server.core;
 
 import java.security.KeyPair;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import tn.fss.ferforge.common.crypto.Ed25519Keys;
 import tn.fss.ferforge.common.dto.CommandResult;
@@ -66,6 +68,16 @@ public final class Engine {
 
     public synchronized RoundView roundView() {
         return state.view(serverPublicKey);
+    }
+
+    /** The key a judge enrolled with, for checking its heartbeats (design F7). */
+    public synchronized Optional<String> publicKeyOf(String judgeId) {
+        return enrollment.judge(judgeId).map(Enrollment.Judge::publicKey);
+    }
+
+    /** The ids of the judges who enrolled, for the presence picture. */
+    public synchronized Set<String> judgeIds() {
+        return enrollment.judgeIds();
     }
 
     /**
