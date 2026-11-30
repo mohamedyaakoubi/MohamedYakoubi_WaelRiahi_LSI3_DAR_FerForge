@@ -1,8 +1,6 @@
 package tn.fss.ferforge.organizer;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -12,7 +10,6 @@ import java.util.Map;
 import tn.fss.ferforge.common.crypto.ClientIdentity;
 import tn.fss.ferforge.common.dto.CommandResult;
 import tn.fss.ferforge.common.dto.EnrollResult;
-import tn.fss.ferforge.common.security.OwnerOnlyFiles;
 import tn.fss.ferforge.common.security.SerialFilters;
 
 /**
@@ -121,7 +118,7 @@ public final class OrganizerCli {
                 need(rest, 1, "close-round ROUND");
                 a.put("roundId", rest.get(0));
             }
-            case "status" -> {
+            case "status", "progress" -> {
                 // no arguments
             }
             default -> throw new IllegalArgumentException("unknown command " + args[0]);
@@ -135,26 +132,13 @@ public final class OrganizerCli {
         }
     }
 
-    /**
-     * One line per judge: id, own team, code. A later run adds its lines to the same file instead of
-     * replacing it: the server keeps only fingerprints, so a code lost from this file before it was
-     * handed out could never be shown again. The file is readable by its owner only (T16).
-     */
+    /** The codes of an issue-codes command go to the codes file, never to the screen (T16). */
     @SuppressWarnings("unchecked")
     static void writeCodes(Path file, Map<String, Object> arguments, Map<String, String> codes) throws IOException {
         Map<String, String> ownTeams = new LinkedHashMap<>();
         for (Map<String, Object> judge : (List<Map<String, Object>>) arguments.get("judges")) {
             ownTeams.put((String) judge.get("judgeId"), (String) judge.getOrDefault("ownTeam", ""));
         }
-        String before = Files.exists(file) ? Files.readString(file, StandardCharsets.UTF_8) : "";
-        StringBuilder text = new StringBuilder(before.isBlank() ? "judgeId,ownTeam,code\n" : before);
-        if (text.charAt(text.length() - 1) != '\n') {
-            text.append('\n');
-        }
-        for (Map.Entry<String, String> code : codes.entrySet()) {
-            text.append(code.getKey()).append(',').append(ownTeams.getOrDefault(code.getKey(), "")).append(',')
-                    .append(code.getValue()).append('\n');
-        }
-        OwnerOnlyFiles.write(file, text.toString().getBytes(StandardCharsets.UTF_8));
+        CodesFile.write(file, ownTeams, codes);
     }
 }
