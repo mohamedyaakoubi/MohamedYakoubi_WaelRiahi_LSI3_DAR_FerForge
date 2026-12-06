@@ -25,3 +25,23 @@ jobs:
           cache: maven
       - name: Build and run the tests
         run: ./mvnw -B -ntp verify
+
+  mutation:
+    # Planted small faults the tests must catch, at least 70% in each module (docs/test-strategy.md).
+    # Standard GitHub-hosted runners are free in public repositories (GitHub Actions billing page, read 2026-12-06).
+    name: Mutation testing (PIT)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Install the modules
+        run: ./mvnw -B -ntp install -DskipTests
+      - name: Run PIT on the logic modules
+        run: ./mvnw -B -ntp -pl common,messaging,server,judge-app,audit-tool org.pitest:pitest-maven:mutationCoverage
