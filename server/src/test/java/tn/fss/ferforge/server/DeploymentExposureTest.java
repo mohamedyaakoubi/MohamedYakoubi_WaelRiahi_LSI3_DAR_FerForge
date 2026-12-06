@@ -89,7 +89,7 @@ class DeploymentExposureTest {
 
     @Test
     void noImageLoosensADeserializationFilterOrOpensADebugPort() throws IOException {
-        try (Stream<Path> files = Files.list(DEPLOY)) {
+        try (Stream<Path> files = Files.walk(DEPLOY).filter(Files::isRegularFile).filter(f -> !f.toString().contains("__pycache__"))) {
             for (Path file : files.toList()) {
                 String text = read(file);
                 for (String loosening : List.of("sun.rmi.registry.registryFilter", "sun.rmi.transport.dgcFilter",

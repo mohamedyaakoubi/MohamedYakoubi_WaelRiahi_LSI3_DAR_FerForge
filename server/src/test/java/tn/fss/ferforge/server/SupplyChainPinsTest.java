@@ -73,7 +73,7 @@ class SupplyChainPinsTest {
 
     @Test
     void everyBaseImageIsPinnedByDigest() throws IOException {
-        try (Stream<Path> files = Files.list(DeploymentExposureTest.DEPLOY)) {
+        try (Stream<Path> files = Files.walk(DeploymentExposureTest.DEPLOY)) {
             List<Path> dockerfiles = files.filter(p -> p.getFileName().toString().endsWith("Dockerfile")).toList();
             assertFalse(dockerfiles.isEmpty());
             for (Path file : dockerfiles) {
