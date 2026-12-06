@@ -18,6 +18,15 @@ class ProjectorLinesTest {
                 new ProjectorApp.Line("2", "Team A", "7.0 / 30.0", "1")), ProjectorApp.lines(rows, 300));
     }
 
+    /** Issue 25: the projector and the public page show the same rank for a tie. */
+    @Test
+    void tiedTeamsShareARankAndATeamWithNoScoreHasNone() {
+        var rows = List.of(new RankingEvent.Row("a", "A", 180, 4), new RankingEvent.Row("b", "B", 180, 4),
+                new RankingEvent.Row("c", "C", 178, 3), new RankingEvent.Row("d", "D", 0, 0));
+        assertEquals(List.of("1", "1", "3", ""), ProjectorApp.lines(rows, 300).stream().map(ProjectorApp.Line::rank).toList());
+        assertEquals("No score yet", ProjectorApp.lines(rows, 300).get(3).average());
+    }
+
     @Test
     void theRowsShrinkAboveTenTeams() {
         assertFalse(ProjectorApp.isDense(10));

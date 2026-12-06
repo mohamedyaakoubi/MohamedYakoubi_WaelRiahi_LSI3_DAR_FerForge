@@ -143,10 +143,11 @@ public final class ProjectorApp extends Application {
 
     static List<Line> lines(List<RankingEvent.Row> rows, int maxTenths) {
         List<Line> lines = new ArrayList<>();
-        int rank = 1;
-        for (RankingEvent.Row row : rows) {
-            lines.add(new Line(String.valueOf(rank++), row.name(),
-                    String.format(Locale.ROOT, "%.1f / %.1f", row.averageTenths() / 10.0, maxTenths / 10.0),
+        for (RankingEvent.Ranked ranked : RankingEvent.ranked(rows)) {
+            RankingEvent.Row row = ranked.row();
+            lines.add(new Line(ranked.rank() == 0 ? "" : String.valueOf(ranked.rank()), row.name(),
+                    row.count() == 0 ? "No score yet"
+                            : String.format(Locale.ROOT, "%.1f / %.1f", row.averageTenths() / 10.0, maxTenths / 10.0),
                     String.valueOf(row.count())));
         }
         return lines;

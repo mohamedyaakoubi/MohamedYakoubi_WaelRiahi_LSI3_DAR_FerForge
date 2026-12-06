@@ -26,6 +26,31 @@ public record RankingEvent(long seq, String roundId, int maxTenths, List<Row> ro
      */
     public record Row(String teamId, String name, int averageTenths, int count) {}
 
+    /** A line with the rank a screen shows; rank 0 means no evaluation yet, so no rank. */
+    public record Ranked(int rank, Row row) {}
+
+    /**
+     * The rank of each line, by the rule every screen follows (the public page has the same one in
+     * {@code web/src/live.ts}): equal averages share a rank and the next rank is skipped (4, 4, 6), and
+     * teams with no evaluation come last, without a rank. The given order is kept otherwise.
+     */
+    public static List<Ranked> ranked(List<Row> rows) {
+        List<Ranked> ranked = new ArrayList<>();
+        for (Row row : rows) {
+            if (row.count() > 0) {
+                Ranked last = ranked.isEmpty() ? null : ranked.get(ranked.size() - 1);
+                boolean tied = last != null && last.row().averageTenths() == row.averageTenths();
+                ranked.add(new Ranked(tied ? last.rank() : ranked.size() + 1, row));
+            }
+        }
+        for (Row row : rows) {
+            if (row.count() <= 0) {
+                ranked.add(new Ranked(0, row));
+            }
+        }
+        return ranked;
+    }
+
     public String toJson() {
         List<Map<String, Object>> list = new ArrayList<>();
         for (Row row : rows) {
