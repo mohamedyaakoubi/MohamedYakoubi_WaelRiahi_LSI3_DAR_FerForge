@@ -9,9 +9,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import tn.fss.ferforge.common.dto.CommandResult;
 import org.junit.jupiter.api.io.TempDir;
 
 /** F1: what each command line sends, and where codes go (never to the screen; T16). */
@@ -113,5 +117,23 @@ class OrganizerCliTest {
         Path file = dir.resolve("codes.csv");
         OrganizerCli.writeCodes(file, Map.of("judges", List.of(Map.of("judgeId", "j"))), Map.of("j", "CODE"));
         assertEquals(PosixFilePermissions.fromString("rw-------"), Files.getPosixFilePermissions(file));
+    }
+
+    @Test
+    void aWorkingAnswerIsAskedAgainUntilTheReportIsThere() throws Exception {
+        CommandResult working = CommandResult.done("the analysis is running", Map.of("state", "working"));
+        CommandResult report = CommandResult.done("fairness of round R1: 0 flags", Map.of("reportHash", "ab"));
+        Deque<CommandResult> answers = new ArrayDeque<>(List.of(working, working, report));
+        List<Long> pauses = new ArrayList<>();
+        assertEquals(report, OrganizerCli.untilReady(answers::pop, pauses::add));
+        assertEquals(List.of(OrganizerCli.PAUSE_MILLIS, OrganizerCli.PAUSE_MILLIS), pauses);
+        CommandResult refused = CommandResult.refused("no round R9");
+        assertEquals(refused, OrganizerCli.untilReady(() -> refused, pauses::add), "any other answer is shown at once");
+        int[] asks = {0};
+        assertEquals(working, OrganizerCli.untilReady(() -> {
+            asks[0]++;
+            return working;
+        }, millis -> { }), "an analysis that never ends stops the waiting");
+        assertEquals(OrganizerCli.MOST_ASKS, asks[0]);
     }
 }

@@ -60,7 +60,7 @@ public final class OrganizerCli {
             System.exit(result.accepted() ? 0 : 1);
         }
         Request request = parse(args);
-        CommandResult result = client.command(request.command(), request.arguments());
+        CommandResult result = untilReady(() -> client.command(request.command(), request.arguments()), Thread::sleep);
         if (request.codesFile() != null && result.ok()) {
             writeCodes(request.codesFile(), request.arguments(), result.data());
             System.out.println(result.message() + "; written to " + request.codesFile());
@@ -168,6 +168,32 @@ public final class OrganizerCli {
         if (rest.size() < count) {
             throw new IllegalArgumentException("usage: " + usage);
         }
+    }
+
+    static final int MOST_ASKS = 90;
+    static final long PAUSE_MILLIS = 2_000;
+
+    /** Sends a command again while the server answers "working" (the fairness analysis), up to about three minutes. */
+    static CommandResult untilReady(Ask ask, Pause pause) throws Exception {
+        CommandResult result = ask.send();
+        for (int i = 1; i < MOST_ASKS && result.ok() && "working".equals(result.data().get("state")); i++) {
+            if (i == 1) {
+                System.out.println(result.message());
+            }
+            pause.millis(PAUSE_MILLIS);
+            result = ask.send();
+        }
+        return result;
+    }
+
+    @FunctionalInterface
+    interface Ask {
+        CommandResult send() throws Exception;
+    }
+
+    @FunctionalInterface
+    interface Pause {
+        void millis(long millis) throws InterruptedException;
     }
 
     /** Writes the report exactly as its fingerprint covers it; returns what is left to show on the screen. */

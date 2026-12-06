@@ -3,9 +3,17 @@ package tn.fss.ferforge.server.fairness;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import tn.fss.ferforge.common.crypto.Fingerprints;
 import tn.fss.ferforge.common.dto.CommandResult;
@@ -16,7 +24,9 @@ import tn.fss.ferforge.server.core.Journal;
 /**
  * Runs the fairness analysis the organizer asked for (design F12, section 13). It reads a copy of
  * the record and calls the bridge without holding the engine's lock, so a slow analysis never holds
- * up a judge. It changes no score and no ranking: it returns flags and the report, and tells the
+ * up a judge. The analysis may take longer than a remote call may last (15 s), so it runs on its own
+ * thread: the command answers "working" at once, and the same command sent again gets the report
+ * once it is there. A record that grew since then gets a new analysis. It changes no score and no ranking: it returns flags and the report, and tells the
  * engine the report's fingerprint, the only ones a ranking choice may cite (threat model T57).
  */
 public final class FairnessService {
@@ -38,15 +48,27 @@ public final class FairnessService {
     private final Supplier<List<Journal.Entry>> record;
     private final Analysis analysis; // null when no bridge is set up
     private final Reports reports;
+    private final Executor runner;
+    private final Map<String, CommandResult> results = new HashMap<>(); // round -> last result, keyed with the record size
+    private final Map<String, String> keys = new HashMap<>();
+    private final Set<String> running = new HashSet<>(); // rounds with an analysis under way
 
     FairnessService(Supplier<List<Journal.Entry>> record, Analysis analysis, Reports reports) {
+        this(record, analysis, reports, Runnable::run);
+    }
+
+    FairnessService(Supplier<List<Journal.Entry>> record, Analysis analysis, Reports reports, Executor runner) {
         this.record = record;
         this.analysis = analysis;
         this.reports = reports;
+        this.runner = runner;
     }
 
     public static FairnessService through(InetSocketAddress bridge, Journal journal, Engine engine) {
-        return new FairnessService(journal::entries, new BridgeClient(bridge, LIMIT, MAX_BYTES)::analyse, engine::noteFairnessReport);
+        // one analysis at a time, and none waiting: the organizer sends the command again
+        Executor one = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new SynchronousQueue<>(),
+                Thread.ofPlatform().name("fairness").daemon().factory());
+        return new FairnessService(journal::entries, new BridgeClient(bridge, LIMIT, MAX_BYTES)::analyse, engine::noteFairnessReport, one);
     }
 
     /** A server without a bridge: everything works but the analysis. */
@@ -65,6 +87,49 @@ public final class FairnessService {
         } catch (IllegalArgumentException e) {
             return CommandResult.refused(e.getMessage());
         }
+        String key = roundId + "@" + entries.size();
+        synchronized (this) {
+            if (key.equals(keys.get(roundId)) && results.containsKey(roundId)) {
+                return results.get(roundId);
+            }
+            if (running.contains(roundId)) { // an analysis of this round is under way, maybe of a shorter record
+                return working(roundId);
+            }
+            running.add(roundId);
+        }
+        try {
+            runner.execute(() -> finish(roundId, key, entries.size(), request));
+        } catch (RejectedExecutionException e) {
+            synchronized (this) {
+                running.remove(roundId);
+            }
+            return CommandResult.refused("fairness analysis: another analysis is running; try again when it is done");
+        }
+        synchronized (this) {
+            return key.equals(keys.get(roundId)) && results.containsKey(roundId) ? results.get(roundId) : working(roundId);
+        }
+    }
+
+    /** Tells the organizer's tool to send the same command again. */
+    static CommandResult working(String roundId) {
+        return CommandResult.done("fairness of round " + roundId + ": the analysis is running; send the command again",
+                Map.of("state", "working"));
+    }
+
+    private void finish(String roundId, String key, int records, Map<String, Object> request) {
+        CommandResult result = CommandResult.refused("fairness analysis: failed");
+        try {
+            result = report(roundId, records, request);
+        } finally {
+            synchronized (this) {
+                results.put(roundId, result);
+                keys.put(roundId, key);
+                running.remove(roundId);
+            }
+        }
+    }
+
+    private CommandResult report(String roundId, int records, Map<String, Object> request) {
         Map<String, Object> report;
         try {
             report = analysis.analyse(request);
@@ -77,7 +142,7 @@ public final class FairnessService {
         }
         String json = CanonicalJson.write(report);
         String hash = Fingerprints.sha256Hex(json.getBytes(StandardCharsets.UTF_8));
-        reports.note(roundId, hash, entries.size(), connected);
+        reports.note(roundId, hash, records, connected);
         Map<String, String> data = new LinkedHashMap<>();
         for (int i = 0; i < flags.size(); i++) {
             Map<?, ?> flag = (Map<?, ?>) flags.get(i);
@@ -86,7 +151,7 @@ public final class FairnessService {
         }
         data.put("report", json);
         data.put("reportHash", hash);
-        data.put("basedOnRecords", String.valueOf(entries.size()));
+        data.put("basedOnRecords", String.valueOf(records));
         return CommandResult.done("fairness of round " + roundId + ": " + flags.size() + " flags; nothing was changed", data);
     }
 }

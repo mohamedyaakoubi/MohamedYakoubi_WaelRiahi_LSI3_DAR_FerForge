@@ -272,7 +272,7 @@ Read from the OWASP ASVS repository, `5.0/en` (chapters V1, V2, V3, V4, V7, V8, 
 | Failure | Effect without a defence | Defence | Verified by |
 |---|---|---|---|
 | The bridge or the Python service is down | The organizer's command hangs, or an error takes the server down | The server opens a new connection for each analysis, with a 5 s connect limit; a failure is a refused command ("fairness service unavailable"); scoring never uses this path | `BridgeClientTest`; `BridgeTest` (bridge) |
-| The analysis takes too long | The organizer waits forever | The bridge stops waiting after 60 s and answers "timed out"; the server stops reading after 90 s | `BridgeTest`, `BridgeClientTest` |
+| The analysis takes too long | The organizer waits forever, or the organizer's tool gives up after 15 s while the analysis goes on | The command answers "working" at once and runs the analysis on its own thread; the tool sends it again every 2 s; the bridge stops waiting after 60 s and answers "timed out"; the server stops reading after 90 s | `FairnessServiceTest`, `FairnessChainTest`, `OrganizerCliTest`, `BridgeTest`, `BridgeClientTest` |
 | The answer is cut in the middle (network, restart) | A half report is shown | The answer must be one whole line of JSON; anything else is a refused command | `BridgeClientTest` |
 | A bootstrap resample leaves the design disconnected | Nonsense rank ranges | That resample is skipped and counted; the report says how many resamples were used | `test_stats.py` |
 | A team has a single evaluation | Its rank range looks certain when it is not | Rank ranges come from resampling each team's own evaluations; a team with fewer than 2 evaluations is flagged | `test_analysis.py` |

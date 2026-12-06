@@ -93,6 +93,39 @@ class FairnessServiceTest {
     }
 
     @Test
+    void aSlowAnalysisAnswersWorkingAndTheSameCommandLaterGetsTheReport() {
+        List<Runnable> waiting = new ArrayList<>();
+        List<Journal.Entry> entries = new ArrayList<>(record());
+        FairnessService slow = new FairnessService(() -> List.copyOf(entries), request -> {
+            asked.add(request);
+            return report();
+        }, (round, hash, records, adjusted) -> noted.add(round + " " + records), waiting::add);
+        assertEquals(FairnessService.working("R1"), slow.analyse("R1"), "a remote call must not wait for the analysis");
+        assertEquals(FairnessService.working("R1"), slow.analyse("R1"));
+        assertEquals(1, waiting.size(), "a repeat does not start a second analysis");
+        assertEquals("no round R9", slow.analyse("R9").message(), "the input is still checked at once");
+        waiting.remove(0).run();
+        assertEquals("fairness of round R1: 2 flags; nothing was changed", slow.analyse("R1").message());
+        assertEquals(1, asked.size(), "the finished report is given again, not computed again");
+        entries.add(entry(2, "round-closed", Map.of("roundId", "R1")));
+        assertEquals(FairnessService.working("R1"), slow.analyse("R1"), "a grown record needs a new analysis");
+        waiting.remove(0).run();
+        assertEquals("3", slow.analyse("R1").data().get("basedOnRecords"));
+        assertEquals(List.of("R1 2", "R1 3"), noted);
+    }
+
+    @Test
+    void whileAnotherAnalysisRunsTheCommandIsRefusedAndCanBeSentAgain() {
+        FairnessService busy = new FairnessService(FairnessServiceTest::record, request -> report(), (round, hash, records, adjusted) -> { },
+                task -> {
+                    throw new java.util.concurrent.RejectedExecutionException();
+                });
+        assertEquals("fairness analysis: another analysis is running; try again when it is done", busy.analyse("R1").message());
+        assertEquals("fairness analysis: another analysis is running; try again when it is done", busy.analyse("R1").message(),
+                "a refused start does not leave the round marked as running");
+    }
+
+    @Test
     void withoutABridgeTheCommandSaysSo() {
         assertEquals("the fairness service is not set up on this server (FERFORGE_BRIDGE)", FairnessService.off().analyse("R1").message());
     }

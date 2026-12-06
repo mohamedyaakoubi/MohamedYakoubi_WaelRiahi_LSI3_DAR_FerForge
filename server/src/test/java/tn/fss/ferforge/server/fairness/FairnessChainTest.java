@@ -112,20 +112,32 @@ class FairnessChainTest {
         return service.run(CommandPayload.sign(key.getPrivate(), name, args, ++seq));
     }
 
+    /** Sends the fairness command until the analysis is done, as the organizer's tool does. */
+    private CommandResult analyse(OrganizerService service) throws Exception {
+        CommandResult result = send(service, organizer, "fairness", Map.of("roundId", "R1"));
+        for (int i = 0; i < 300 && result.ok() && "working".equals(result.data().get("state")); i++) {
+            Thread.sleep(200);
+            result = send(service, organizer, "fairness", Map.of("roundId", "R1"));
+        }
+        return result;
+    }
+
     @Test
     void onlyTheOrganizerReachesTheBridgeAndJudgesNeverWaitForIt() throws Exception {
         CountDownLatch asked = new CountDownLatch(1);
         CountDownLatch answer = new CountDownLatch(1);
         try (ServerSocket listener = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
             Thread bridge = new Thread(() -> {
-                try (Socket s = listener.accept()) {
-                    new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8)).readLine();
-                    asked.countDown();
-                    answer.await(10, TimeUnit.SECONDS);
-                    s.getOutputStream().write("{\"ok\":true,\"report\":{\"roundId\":\"R1\",\"connected\":true,\"flags\":[]}}\n"
-                            .getBytes(StandardCharsets.UTF_8));
-                } catch (Exception e) {
-                    // the test is over
+                while (true) {
+                    try (Socket s = listener.accept()) {
+                        new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8)).readLine();
+                        asked.countDown();
+                        answer.await(10, TimeUnit.SECONDS); // only the first analysis is held
+                        s.getOutputStream().write("{\"ok\":true,\"report\":{\"roundId\":\"R1\",\"connected\":true,\"flags\":[]}}\n"
+                                .getBytes(StandardCharsets.UTF_8));
+                    } catch (Exception e) {
+                        return; // the test is over
+                    }
                 }
             });
             bridge.setDaemon(true);
@@ -135,19 +147,22 @@ class FairnessChainTest {
             assertEquals("bad signature", send(service, Ed25519Keys.generate(), "fairness", Map.of("roundId", "R1")).message());
             assertFalse(asked.await(200, TimeUnit.MILLISECONDS), "an unsigned command costs no analysis (T55)");
 
-            CompletableFuture<CommandResult> analysis = CompletableFuture.supplyAsync(() -> {
+            CommandResult first = CompletableFuture.supplyAsync(() -> {
                 try {
                     return send(service, organizer, "fairness", Map.of("roundId", "R1"));
                 } catch (Exception e) {
                     throw new IllegalStateException(e);
                 }
-            });
+            }).get(3, TimeUnit.SECONDS);
+            assertEquals("working", first.data().get("state"), "the remote call answers at once: the organizer's tool waits 15 s at most");
             assertTrue(asked.await(5, TimeUnit.SECONDS));
             CompletableFuture.runAsync(() -> score("b", "t2", 60)).get(3, TimeUnit.SECONDS); // the analysis still runs
-            assertFalse(analysis.isDone());
+            assertEquals("working", send(service, organizer, "fairness", Map.of("roundId", "R1")).data().get("state"));
             answer.countDown();
-            CommandResult result = analysis.get(5, TimeUnit.SECONDS);
+            CommandResult result = analyse(service); // the score came in meanwhile: a new analysis on the grown record
             assertTrue(result.ok(), result.message());
+            assertEquals(String.valueOf(journal.size()), result.data().get("basedOnRecords"));
+            score("a", "t2", 50); // a score after the report: the report no longer describes the round
 
             assertTrue(send(service, organizer, "close-round", Map.of("roundId", "R1")).ok());
             assertEquals("the scores changed after that analysis; run it again", send(service, organizer, "choose-ranking",
@@ -164,7 +179,7 @@ class FairnessChainTest {
         score("b", "t2", 60);
         assertTrue(send(service, organizer, "close-round", Map.of("roundId", "R1")).ok());
 
-        CommandResult result = send(service, organizer, "fairness", Map.of("roundId", "R1"));
+        CommandResult result = analyse(service);
         assertTrue(result.ok(), result.message());
         Map<String, Object> report = CanonicalJson.read(result.data().get("report"));
         List<Map<String, Object>> teams = (List<Map<String, Object>>) report.get("teams");
@@ -173,7 +188,7 @@ class FairnessChainTest {
         assertEquals(2, report.get("missingCount"), "a owes t2, b owes t0");
         assertTrue(result.data().values().stream().anyMatch(v -> v.startsWith("rankings-differ (t0)")), result.data().toString());
 
-        CommandResult again = send(service, organizer, "fairness", Map.of("roundId", "R1"));
+        CommandResult again = analyse(service);
         assertEquals(result.data().get("reportHash"), again.data().get("reportHash"), "the same record gives the same report (T57)");
         CommandResult chosen = send(service, organizer, "choose-ranking", Map.of("roundId", "R1", "ranking", "adjusted",
                 "reportHash", again.data().get("reportHash"), "reason", "a is much harsher than b"));
