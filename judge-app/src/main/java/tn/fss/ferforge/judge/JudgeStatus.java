@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import tn.fss.ferforge.ui.Tone;
 
 /**
  * What the judge's window says about the outbox (design F5, F18; threat model T34): one line per
@@ -18,22 +19,70 @@ final class JudgeStatus {
 
     private JudgeStatus() {}
 
+    /** A short status for a chip: the words, and a tone that only adds colour. */
+    record Chip(String text, Tone tone) {}
+
+    /** One evaluation line with the state it shows. */
+    record Row(String text, Tone tone) {}
+
+    static Chip connectionChip(boolean connected, String host) {
+        return connected ? new Chip("Connected to " + host, Tone.OK) : new Chip("Not connected", Tone.IDLE);
+    }
+
+    static Chip enrollmentChip(Optional<String> judgeId) {
+        return judgeId.map(id -> new Chip("Enrolled as " + id, Tone.OK)).orElse(new Chip("Not enrolled", Tone.WARN));
+    }
+
+    static Chip roundChip(boolean connected, String roundId, boolean open) {
+        if (!connected) {
+            return new Chip("No round", Tone.IDLE);
+        }
+        if (roundId.isEmpty()) {
+            return new Chip("No round open yet", Tone.IDLE);
+        }
+        return open ? new Chip("Round " + roundId + " open", Tone.OK) : new Chip("Round " + roundId + " closed", Tone.WARN);
+    }
+
+    /** The big countdown text: empty before any round, "Round closed" after the close. */
+    static String countdown(boolean hasRound, boolean open, long millisLeft) {
+        return !hasRound ? "" : open ? minutesAndSeconds(millisLeft) : "Round closed";
+    }
+
+    /** The countdown turns red in the last two minutes, the same limit as the warning. */
+    static Tone countdownTone(boolean open, long millisLeft) {
+        return open && millisLeft <= WARN_BEFORE_CLOSE_MILLIS ? Tone.BAD : Tone.IDLE;
+    }
+
+    static Tone tone(Outbox.State state) {
+        return switch (state) {
+            case WAITING -> Tone.INFO;
+            case RECEIVED -> Tone.OK;
+            case REFUSED, UNVERIFIED -> Tone.BAD;
+        };
+    }
+
     /** One line per evaluation of this round, oldest first. */
     static List<String> lines(List<Outbox.Entry> entries, String roundId, Map<String, String> teamNames) {
-        List<String> lines = new ArrayList<>();
+        return rows(entries, roundId, teamNames).stream().map(Row::text).toList();
+    }
+
+    /** The same lines, each with the tone of its state. */
+    static List<Row> rows(List<Outbox.Entry> entries, String roundId, Map<String, String> teamNames) {
+        List<Row> rows = new ArrayList<>();
         for (Outbox.Entry e : entries) {
             if (!e.roundId().equals(roundId)) {
                 continue;
             }
             String team = teamNames.getOrDefault(e.teamId(), e.teamId());
-            lines.add(switch (e.state()) {
+            String text = switch (e.state()) {
                 case WAITING -> team + ": waiting to be sent" + (e.tries() > 0 ? " (" + tries(e.tries()) + " so far)" : "");
                 case RECEIVED -> team + ": received, record entry #" + e.receipt().position() + ", receipt verified";
                 case REFUSED -> team + ": refused: " + e.reason();
                 case UNVERIFIED -> team + ": the server's answer could not be verified; tell the organizer";
-            });
+            };
+            rows.add(new Row(text, tone(e.state())));
         }
-        return lines;
+        return rows;
     }
 
     /** The mark shown after a team's name in the team list. */

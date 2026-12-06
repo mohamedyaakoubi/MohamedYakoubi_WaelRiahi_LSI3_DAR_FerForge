@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import tn.fss.ferforge.common.dto.Receipt;
+import tn.fss.ferforge.ui.Tone;
 
 /** F5, F18 and threat model T34: the judge always sees which evaluations the server has. */
 class JudgeStatusTest {
@@ -74,5 +75,36 @@ class JudgeStatusTest {
         assertEquals("0:00", JudgeStatus.minutesAndSeconds(-5));
         assertEquals("0:59", JudgeStatus.minutesAndSeconds(59_999));
         assertEquals("12:05", JudgeStatus.minutesAndSeconds(725_000));
+    }
+
+    @Test
+    void theHeaderChipsSayWhereTheJudgeStands() {
+        assertEquals(new JudgeStatus.Chip("Not connected", Tone.IDLE), JudgeStatus.connectionChip(false, "h"));
+        assertEquals(new JudgeStatus.Chip("Connected to h", Tone.OK), JudgeStatus.connectionChip(true, "h"));
+        assertEquals(new JudgeStatus.Chip("Not enrolled", Tone.WARN), JudgeStatus.enrollmentChip(Optional.empty()));
+        assertEquals(new JudgeStatus.Chip("Enrolled as j1", Tone.OK), JudgeStatus.enrollmentChip(Optional.of("j1")));
+        assertEquals(new JudgeStatus.Chip("No round", Tone.IDLE), JudgeStatus.roundChip(false, "R1", true));
+        assertEquals(new JudgeStatus.Chip("No round open yet", Tone.IDLE), JudgeStatus.roundChip(true, "", false));
+        assertEquals(new JudgeStatus.Chip("Round R1 open", Tone.OK), JudgeStatus.roundChip(true, "R1", true));
+        assertEquals(new JudgeStatus.Chip("Round R1 closed", Tone.WARN), JudgeStatus.roundChip(true, "R1", false));
+    }
+
+    @Test
+    void theCountdownTurnsRedInTheLastTwoMinutes() {
+        assertEquals("", JudgeStatus.countdown(false, true, 5000));
+        assertEquals("1:05", JudgeStatus.countdown(true, true, 65_000));
+        assertEquals("Round closed", JudgeStatus.countdown(true, false, 65_000));
+        assertEquals(Tone.IDLE, JudgeStatus.countdownTone(true, 120_001));
+        assertEquals(Tone.BAD, JudgeStatus.countdownTone(true, 120_000));
+        assertEquals(Tone.IDLE, JudgeStatus.countdownTone(false, 1000));
+    }
+
+    @Test
+    void eachEvaluationLineCarriesTheToneOfItsState() {
+        List<Outbox.Entry> entries = List.of(entry("team-a", "R1", Outbox.State.RECEIVED, 1, ""),
+                entry("team-b", "R1", Outbox.State.WAITING, 0, ""), entry("team-d", "R1", Outbox.State.REFUSED, 1, "x"),
+                entry("team-c", "R1", Outbox.State.UNVERIFIED, 1, ""));
+        assertEquals(List.of(Tone.OK, Tone.INFO, Tone.BAD, Tone.BAD),
+                JudgeStatus.rows(entries, "R1", NAMES).stream().map(JudgeStatus.Row::tone).toList());
     }
 }

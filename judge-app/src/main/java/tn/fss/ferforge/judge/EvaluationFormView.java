@@ -4,6 +4,7 @@ import java.util.function.Consumer;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
@@ -14,6 +15,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import tn.fss.ferforge.common.dto.BonusItem;
 import tn.fss.ferforge.common.dto.Criterion;
@@ -62,7 +64,8 @@ final class EvaluationFormView {
         mark.setPrefWidth(110);
         TextField comment = new TextField();
         Label hint = new Label();
-        hint.setStyle("-fx-font-size: 11px;");
+        hint.getStyleClass().add("hint");
+        hint.setWrapText(true);
         Runnable refresh = () -> {
             boolean required = form.commentRequired(c.id());
             comment.setPromptText(required ? "Comment required for this mark" : "Comment (optional)");
@@ -76,6 +79,10 @@ final class EvaluationFormView {
         comment.textProperty().addListener((obs, old, text) -> form.comment(c.id(), text));
         Label advice = new Label();
         advice.setWrapText(true);
+        advice.getStyleClass().add("advice");
+        advice.setMaxWidth(Double.MAX_VALUE);
+        advice.visibleProperty().bind(advice.textProperty().isNotEmpty());
+        hint.managedProperty().bind(hint.textProperty().isNotEmpty());
         advice.managedProperty().bind(advice.textProperty().isNotEmpty());
         Button check = new Button("Check comment");
         check.setTooltip(new Tooltip("Asks an AI whether the comment fits the mark. Advice only: you decide, and you can send without it."));
@@ -98,8 +105,15 @@ final class EvaluationFormView {
         refresh.run();
         Label title = new Label(c.label());
         title.setWrapText(true);
-        title.setStyle("-fx-font-weight: bold;");
-        root.getChildren().add(new VBox(4, title, original(c.labelFr()), new HBox(8, mark, comment, check), hint, advice));
+        title.getStyleClass().add("criterion-title");
+        Label outOf = new Label("/ " + String.format(java.util.Locale.ROOT, "%.1f", c.maxTenths() / 10.0));
+        outOf.getStyleClass().add("muted");
+        outOf.setMinWidth(Region.USE_PREF_SIZE);
+        HBox inputs = new HBox(8, mark, outOf, comment, check);
+        inputs.setAlignment(Pos.CENTER_LEFT);
+        VBox block = new VBox(4, title, original(c.labelFr()), inputs, hint, advice);
+        block.getStyleClass().add("criterion");
+        root.getChildren().add(block);
     }
 
     private static void clearUnless(BooleanProperty asking, Label advice) {
@@ -134,14 +148,14 @@ final class EvaluationFormView {
 
     private static Label heading(String text) {
         Label label = new Label(text);
-        label.setStyle("-fx-font-weight: bold;");
+        label.getStyleClass().add("section");
         return label;
     }
 
     private static Label original(String text) {
         Label label = new Label(text);
         label.setWrapText(true);
-        label.setStyle("-fx-font-size: 11px; -fx-opacity: 0.75;");
+        label.getStyleClass().add("original");
         return label;
     }
 

@@ -123,6 +123,13 @@
     -fx-prompt-text-fill: -color-fg-subtle;
 }
 
+/* The theme switch when on: a tint of the accent, not a bright block. */
+.root .toggle-button:selected {
+    -fx-background-color: -color-accent-subtle;
+    -fx-border-color: -color-accent-muted;
+    -fx-text-fill: -color-accent-fg;
+}
+
 /* Panels: a flat box with a thin border, no shadow. */
 .panel {
     -fx-background-color: -color-bg-overlay;
@@ -252,9 +259,15 @@
 }
 
 /* Lists and tables: quiet rows, a clear header. */
-.list-cell.evaluation-cell {
+.evaluation-list {
+    -fx-background-color: -color-bg-overlay;
+    -fx-padding: 4;
+}
+
+.evaluation-cell {
     -fx-padding: 8 10;
-    -fx-wrap-text: true;
+    -fx-border-color: transparent transparent -color-border-subtle transparent;
+    -fx-border-width: 0 0 1 0;
 }
 
 .table-view .column-header .label {
