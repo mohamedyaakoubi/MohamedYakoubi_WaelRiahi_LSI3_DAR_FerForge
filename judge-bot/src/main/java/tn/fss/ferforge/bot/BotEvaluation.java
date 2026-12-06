@@ -13,17 +13,17 @@ import tn.fss.ferforge.common.dto.Grid;
  * when the only marks possible need a comment (for example a 1-point criterion with half-point
  * steps), the bot writes one. With a peer grid it fills both parts of the final comment.
  */
-final class BotEvaluation {
+public final class BotEvaluation {
 
     static final String COMMENT = "The bot gives this mark during a load test.";
     static final String WORKS = "The ranking updated on every screen during the test.";
     static final String IMPROVE = "Nothing to suggest: this evaluation comes from a load test.";
 
-    record Evaluation(Map<String, Integer> marks, Feedback words) {}
+    public record Evaluation(Map<String, Integer> marks, Feedback words) {}
 
     private BotEvaluation() {}
 
-    static Evaluation make(Grid grid, Random random) {
+    public static Evaluation make(Grid grid, Random random) {
         Map<String, Integer> marks = new HashMap<>();
         Map<String, String> comments = new HashMap<>();
         for (Criterion c : grid.criteria()) {
