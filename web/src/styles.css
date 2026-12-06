@@ -367,6 +367,30 @@ h1 {
 
 /* ------------------------------------------------------------------ ranking and audit */
 
+/* One bordered strip that holds the state of the page: live state and age, and the round. */
+.status-panel {
+  display: flex;
+  flex-wrap: wrap;
+  background: var(--ff-surface);
+  border: 1px solid var(--ff-border);
+  border-radius: var(--ff-radius);
+  margin: 0 0 1.5rem;
+}
+
+.status-cell {
+  flex: 1 1 18rem;
+  min-width: 0;
+  padding: 0.75rem 1rem;
+}
+
+.status-cell + .status-cell {
+  border-left: 1px solid var(--ff-border);
+}
+
+.status-cell p {
+  margin: 0;
+}
+
 .status-row {
   display: flex;
   align-items: center;
@@ -379,6 +403,23 @@ h1 {
   font-weight: 600;
 }
 
+/* The state is also a shape, not only a colour: a filled dot when live, a ring when not. */
+.live-status::before {
+  content: "";
+  display: inline-block;
+  box-sizing: border-box;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  vertical-align: 0.05em;
+}
+
+.live-status.is-live::before {
+  background: currentColor;
+}
+
 .live-status.is-live {
   color: var(--ff-accent);
 }
@@ -389,6 +430,17 @@ h1 {
 
 .round-line {
   margin: 0.25rem 0 1rem;
+}
+
+.status-cell .round-line {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .status-cell + .status-cell {
+    border-left: 0;
+    border-top: 1px solid var(--ff-border);
+  }
 }
 
 .average-note {

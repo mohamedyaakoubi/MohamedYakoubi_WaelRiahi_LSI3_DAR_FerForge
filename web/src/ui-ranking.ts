@@ -33,10 +33,13 @@ export function mountRanking(round: RoundStore, onNewRanking: (r: Ranking) => vo
 
   setChildren(
     root,
-    h("div", { class: "status-row" }, statusLine, live.button),
+    h(
+      "div",
+      { class: "status-panel" },
+      h("div", { class: "status-cell" }, h("div", { class: "status-row" }, statusLine, live.button), ageLine),
+      h("div", { class: "status-cell" }, roundLine),
+    ),
     live.note,
-    ageLine,
-    roundLine,
     tableBox,
     h("p", { class: "muted small average-note" }, "About the average: ", average.button),
     average.note,
