@@ -135,6 +135,42 @@ class AuditTest {
     }
 
     @Test
+    void anUnreadableCommandOrOneBeforeAnyOrganizerIsAProblem() {
+        add("round-opened", Map.of("seq", 1L, "roundId", "R1", "command", signed("open-round", Map.of("roundId", "R1"), 1, organizer)));
+        add("organizer-enrolled", Map.of("publicKey", Ed25519Keys.encodePublic(organizer.getPublic())));
+        add("round-closed", Map.of("seq", 2L, "roundId", "R1", "command", Map.of("name", "close-round", "seq", "two")));
+        assertEquals(List.of("record 0: the command of round-opened is not signed by the organizer",
+                "record 2: the command of round-closed cannot be read"), Audit.check(lines, null).problems());
+    }
+
+    @Test
+    void aScoreWithAMissingFieldIsNotSigned() {
+        organizerAndJudge();
+        add("score", Map.of("scoreId", "s-2", "judgeId", "judge-1", "signature", "AAAA"));
+        assertEquals(List.of("record 3: score s-2 is not signed by judge-1"), Audit.check(lines, null).problems());
+    }
+
+    @Test
+    void unreadableCommentLinesAreProblemsAndBlankOnesAreSkipped() {
+        organizerAndJudge();
+        score("s-1", "judge-1", judge);
+        Audit.Report report = Audit.check(lines, List.of("", feedback.get(0), "not json", "{\"scoreId\":\"s-1\",\"comments\":7}"));
+        assertEquals(1, report.commentsMatched());
+        assertEquals(List.of("comments of ? cannot be read", "comments of s-1 cannot be read"), report.problems());
+    }
+
+    @Test
+    void theReportOfABrokenChainSaysNothingAfterItCanBeTrusted() {
+        organizerAndJudge();
+        lines.set(1, lines.get(1).replace("R1", "R9"));
+        assertTrue(Audit.check(lines, feedback).commentsGiven());
+        assertFalse(Audit.check(lines, null).commentsGiven());
+        List<String> text = Audit.describe(Audit.check(lines, feedback), "journal.jsonl");
+        assertEquals(List.of("Fer forgé audit of journal.jsonl", "chain: broken, nothing after the first bad record can be trusted",
+                "problems: 1", "  chain: record 1 does not match its fingerprint"), text);
+    }
+
+    @Test
     void theReportSaysWhatWasCheckedAndWhatWasNot() {
         organizerAndJudge();
         score("s-1", "judge-1", judge);
