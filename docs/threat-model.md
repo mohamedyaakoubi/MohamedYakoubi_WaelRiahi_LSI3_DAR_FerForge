@@ -337,7 +337,7 @@ Slice S12 hands the desktop apps to classmates as Windows app folders, tests the
 | A bot's code was already used, or expired | That bot stops at enrollment | The runner reports each bot's exit code and counts the refused ones; it never retries a code | `test_run_bots.py` |
 | The server's RMI address, as the stub gives it, cannot be reached from the bots | Every bot fails after the first lookup | The local test sets the server's `FERFORGE_RMI_HOSTNAME` to its container name on the bots' network; the live run uses the server's private-network name | local bot run (`deploy/bots/run_bots.py`, see the test plan) |
 | The codes file has fewer free codes than bots asked | Some bots start without a code | The runner checks before it starts any container and refuses | `test_run_bots.py` |
-| The runner stops halfway (an error, Ctrl+C) | Bot containers keep running and code files stay on disk | Containers are started with `--rm` and named with the run's id; the runner stops them and deletes the code folder in a `finally` block | `test_run_bots.py` |
+| The runner stops halfway (an error, Ctrl+C) | Bot containers keep running and code files stay on disk | Containers are named with the run's id and kept until their output is read; the runner removes them and deletes the code folder in a `finally` block | `test_run_bots.py` |
 
 ## 4x. ASVS 5.0.0 requirements checked in slice S12
 
