@@ -1,5 +1,5 @@
 // Fer forgé: the contract between the Java 8 CORBA bridge and the Python fairness service
-// (design F12, F13, section 13; ADR 0009, ADR 0017).
+// (design F12, F13, section 14; ADR 0009, ADR 0017).
 //
 // Marks and totals are in tenths of a point, as everywhere else in the project. A number that may
 // be unknown comes with a "Known" flag instead of a special value, because NaN cannot cross JSON.

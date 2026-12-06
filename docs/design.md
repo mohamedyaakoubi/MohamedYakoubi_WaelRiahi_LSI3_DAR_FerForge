@@ -138,7 +138,7 @@ The desktop side exists because the course's technologies (RMI, JMS, CORBA, sock
 - RMI: `ScoreService` (enroll, current round, submit a signed evaluation) and `OrganizerService` (bind the organizer's key once, then signed commands: create-event, issue-codes, revoke-code, set-on-time, open-round, extend-round, close-round, status, progress, plan, fairness, choose-ranking), exported on fixed ports with TLS socket factories and registered under JNDI names.
 - JMS topics: ranking (the broker keeps its last message, so a screen that starts or reconnects catches up at once: ADR 0013), presence (who is online and the refused heartbeats, every 2 seconds; also kept by the broker), rounds, audit head; JSON text messages only.
 - UDP heartbeat (slice S4): judge id, sequence number and an Ed25519 signature made with the judge's enrollment key, at most 512 bytes, to port 9876 on the private network, every 2 seconds. It carries no time from the laptop: the server dates it with its own monotonic clock, and the sequence number only has to grow (ADR 0015, which replaces the HMAC of the first version).
-- TCP bridge protocol: one JSON request and one JSON answer per line, at most 4 MiB each: `{"op":"ping"}` or `{"op":"analyse","request":{...}}`, answered by `{"ok":true,...}` or `{"ok":false,"error":"..."}` (section 13).
+- TCP bridge protocol: one JSON request and one JSON answer per line, at most 4 MiB each: `{"op":"ping"}` or `{"op":"analyse","request":{...}}`, answered by `{"ok":true,...}` or `{"ok":false,"error":"..."}` (section 14).
 - CORBA IDL: module `FerForge` with the analysis interface `FairnessService`, in `idl/FerForge.idl`, the only copy of the contract (ADR 0017).
 - HTTP: ranking, audit record pages, a WebSocket for live events.
 

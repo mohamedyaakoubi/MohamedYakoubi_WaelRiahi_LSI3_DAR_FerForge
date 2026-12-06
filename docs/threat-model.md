@@ -224,6 +224,31 @@ Read from the OWASP ASVS repository, `5.0/en` (chapters V2, V6, V8). Level 1 and
 - v5.0.0-16.3.4 (security control failures logged): a failed or refused anchor is logged with the network's status, never with the key.
 - v5.0.0-16.5.2 (keep working when an outside resource fails): anchoring is off the live path.
 
+## 4m. Failure rows (slice S7)
+
+| Failure | Effect without a defence | Defence | Verified by |
+|---|---|---|---|
+| The bridge or the Python service is down | The organizer's command hangs, or an error takes the server down | The server opens a new connection for each analysis, with a 5 s connect limit; a failure is a refused command ("fairness service unavailable"); scoring never uses this path | `BridgeClientTest`; `BridgeTest` (bridge) |
+| The analysis takes too long | The organizer waits forever, or the organizer's tool gives up after 15 s while the analysis goes on | The command answers "working" at once and runs the analysis on its own thread; the tool sends it again every 2 s; the bridge stops waiting after 60 s and answers "timed out"; the server stops reading after 90 s | `FairnessServiceTest`, `FairnessChainTest`, `OrganizerCliTest`, `BridgeTest`, `BridgeClientTest` |
+| The answer is cut in the middle (network, restart) | A half report is shown | The answer must be one whole line of JSON; anything else is a refused command | `BridgeClientTest` |
+| A bootstrap resample leaves the design disconnected | Nonsense rank ranges | That resample is skipped and counted; the report says how many resamples were used | `test_stats.py` |
+| A team has a single evaluation | Its rank range looks certain when it is not | Rank ranges come from resampling each team's own evaluations; a team with fewer than 2 evaluations is flagged | `test_analysis.py` |
+| The server restarts between the analysis and the choice | The organizer cannot record the choice | Run the analysis again: the seed comes from the record, so the same scores give the same report and the same fingerprint | `test_analysis.py` (same input, same report), `RankingChoiceTest` |
+| A judge enrolls after a round with a plan opened | The judge cannot evaluate anyone and does not know why | The plan covers the judges enrolled when the round opened; the server's refusal says the team is not assigned, and `progress` shows that judge owes nothing | `AssignedRoundTest` |
+| Too few judges for k reviewers per team (conflicts of interest included) | A team gets fewer reviewers than promised | The round is not opened; the refusal names the team | `AssignmentPlannerTest` |
+
+## 4n. ASVS 5.0.0 requirements checked in slice S7
+
+- v5.0.0-2.1.1 and 2.1.3 (validation rules and business limits documented): the request limits of T54 and the planner's rules, design section 14.
+- v5.0.0-2.2.1 and 2.2.3 (positive validation, related fields consistent): the bridge and the Python service check every field's type, every id's pattern, and that every evaluation names a known team, judge and criterion.
+- v5.0.0-2.3.1 (steps in order): a ranking is chosen only after the round closed and after an analysis of that round.
+- v5.0.0-13.1.2, 13.1.3 and 13.2.6 (connection limits, timeouts and their behaviour documented and applied): T54 and the failure rows above.
+- v5.0.0-15.1.3 and 15.2.2 (costly functions named and defended): the bootstrap and leave-one-judge-out fits are capped and run one at a time.
+- v5.0.0-15.3.5 (correct types, strict comparisons): the bridge refuses a number given as text, a fraction where a whole number is expected, and any extra field.
+- v5.0.0-16.5.1 (generic error messages): the bridge answers "invalid request", "busy", "timed out" or "service unavailable", never a stack trace.
+- v5.0.0-16.5.2 and 16.5.3 (keep working when a service fails, never fail open): scoring never waits for the analysis; a disconnected design gives no adjusted ranking.
+- Not met yet, recorded in T55: v5.0.0-12.3.3 and 12.3.5 (encryption and authentication between internal services) for the hop inside the machine.
+
 ## 4o. Failure rows (slice S9)
 
 | Failure | Effect without a defence | Defence | Verified by |
@@ -266,31 +291,6 @@ Read from the OWASP ASVS repository, `5.0/en` (chapters V1, V2, V3, V4, V7, V8, 
 - v5.0.0-15.3.4 (the user's real address for rate limits): `ClientAddress`.
 - v5.0.0-15.3.6 (no prototype pollution): the page keeps sender data in `Map` objects.
 - v5.0.0-16.4.1 (no log injection) and 16.5.1 (generic errors): the gateway logs counts and fixed words, never a request's text.
-
-## 4m. Failure rows (slice S7)
-
-| Failure | Effect without a defence | Defence | Verified by |
-|---|---|---|---|
-| The bridge or the Python service is down | The organizer's command hangs, or an error takes the server down | The server opens a new connection for each analysis, with a 5 s connect limit; a failure is a refused command ("fairness service unavailable"); scoring never uses this path | `BridgeClientTest`; `BridgeTest` (bridge) |
-| The analysis takes too long | The organizer waits forever, or the organizer's tool gives up after 15 s while the analysis goes on | The command answers "working" at once and runs the analysis on its own thread; the tool sends it again every 2 s; the bridge stops waiting after 60 s and answers "timed out"; the server stops reading after 90 s | `FairnessServiceTest`, `FairnessChainTest`, `OrganizerCliTest`, `BridgeTest`, `BridgeClientTest` |
-| The answer is cut in the middle (network, restart) | A half report is shown | The answer must be one whole line of JSON; anything else is a refused command | `BridgeClientTest` |
-| A bootstrap resample leaves the design disconnected | Nonsense rank ranges | That resample is skipped and counted; the report says how many resamples were used | `test_stats.py` |
-| A team has a single evaluation | Its rank range looks certain when it is not | Rank ranges come from resampling each team's own evaluations; a team with fewer than 2 evaluations is flagged | `test_analysis.py` |
-| The server restarts between the analysis and the choice | The organizer cannot record the choice | Run the analysis again: the seed comes from the record, so the same scores give the same report and the same fingerprint | `test_analysis.py` (same input, same report), `RankingChoiceTest` |
-| A judge enrolls after a round with a plan opened | The judge cannot evaluate anyone and does not know why | The plan covers the judges enrolled when the round opened; the server's refusal says the team is not assigned, and `progress` shows that judge owes nothing | `AssignedRoundTest` |
-| Too few judges for k reviewers per team (conflicts of interest included) | A team gets fewer reviewers than promised | The round is not opened; the refusal names the team | `AssignmentPlannerTest` |
-
-## 4n. ASVS 5.0.0 requirements checked in slice S7
-
-- v5.0.0-2.1.1 and 2.1.3 (validation rules and business limits documented): the request limits of T54 and the planner's rules, design section 13.
-- v5.0.0-2.2.1 and 2.2.3 (positive validation, related fields consistent): the bridge and the Python service check every field's type, every id's pattern, and that every evaluation names a known team, judge and criterion.
-- v5.0.0-2.3.1 (steps in order): a ranking is chosen only after the round closed and after an analysis of that round.
-- v5.0.0-13.1.2, 13.1.3 and 13.2.6 (connection limits, timeouts and their behaviour documented and applied): T54 and the failure rows above.
-- v5.0.0-15.1.3 and 15.2.2 (costly functions named and defended): the bootstrap and leave-one-judge-out fits are capped and run one at a time.
-- v5.0.0-15.3.5 (correct types, strict comparisons): the bridge refuses a number given as text, a fraction where a whole number is expected, and any extra field.
-- v5.0.0-16.5.1 (generic error messages): the bridge answers "invalid request", "busy", "timed out" or "service unavailable", never a stack trace.
-- v5.0.0-16.5.2 and 16.5.3 (keep working when a service fails, never fail open): scoring never waits for the analysis; a disconnected design gives no adjusted ranking.
-- Not met yet, recorded in T55: v5.0.0-12.3.3 and 12.3.5 (encryption and authentication between internal services) for the hop inside the machine.
 
 ## 4q. Failure rows (slice S8)
 

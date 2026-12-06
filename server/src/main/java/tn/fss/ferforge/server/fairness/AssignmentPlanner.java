@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Plans who reviews which team before a round opens (design F9, section 13; threat model T58).
+ * Plans who reviews which team before a round opens (design F9, section 14; threat model T58).
  * Each team gets exactly k reviewers, nobody reviews their own team (F8), the work is spread
  * evenly, and judges and teams form one connected group: every judge is linked to every other
  * through teams they share. Without that link the fairness model cannot tell a harsh judge from

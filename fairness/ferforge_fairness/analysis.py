@@ -1,4 +1,4 @@
-"""The fairness report of one round (design F12, F13, section 13; ADR 0009).
+"""The fairness report of one round (design F12, F13, section 14; ADR 0009).
 
 It reads the scores and raises flags; it never changes a score or a ranking (constraint of F12).
 The organizer reads it and chooses which ranking counts. The report is the same for the same

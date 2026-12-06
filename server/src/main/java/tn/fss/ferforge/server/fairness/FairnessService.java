@@ -22,7 +22,7 @@ import tn.fss.ferforge.server.core.Engine;
 import tn.fss.ferforge.server.core.Journal;
 
 /**
- * Runs the fairness analysis the organizer asked for (design F12, section 13). It reads a copy of
+ * Runs the fairness analysis the organizer asked for (design F12, section 14). It reads a copy of
  * the record and calls the bridge without holding the engine's lock, so a slow analysis never holds
  * up a judge. The analysis may take longer than a remote call may last (15 s), so it runs on its own
  * thread: the command answers "working" at once, and the same command sent again gets the report
