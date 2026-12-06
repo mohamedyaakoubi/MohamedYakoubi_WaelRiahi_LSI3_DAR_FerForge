@@ -63,6 +63,18 @@ class AnchorAuditTest {
     }
 
     @Test
+    void whenNoAnchorMatchesTheSummarySaysSoInsteadOfAPositionThatDoesNotExist() {
+        records(4);
+        anchor("e", 3, "c".repeat(64));
+        assertEquals("anchors: 1 checked, none matches the record", AnchorAudit.check(links, "e", SOUND, ledger).describe(links.size()));
+        ledger.clear();
+        anchor("e", 0, links.get(0).hash());
+        assertEquals("anchors: 1 checked; the record is anchored up to record 0 (consensus time 1765000000.0); "
+                + "3 later records not anchored yet", AnchorAudit.check(links, "e", SOUND, ledger).describe(links.size()),
+                "the first record is a real position");
+    }
+
+    @Test
     void anAnchorJustPastTheEndIsAlsoARemoval() {
         records(3);
         anchor("e", 3, "d".repeat(64)); // positions run 0 to 2

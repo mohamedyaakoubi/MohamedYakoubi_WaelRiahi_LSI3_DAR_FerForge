@@ -28,6 +28,9 @@ public final class AnchorAudit {
             if (anchorsChecked == 0) {
                 return "anchors: none for this event" + others;
             }
+            if (lastAnchoredPosition < 0) {
+                return "anchors: " + anchorsChecked + " checked, none matches the record" + others;
+            }
             long later = records - 1 - lastAnchoredPosition;
             return "anchors: " + anchorsChecked + " checked; the record is anchored up to record " + lastAnchoredPosition
                     + " (consensus time " + lastAnchoredAt + "); " + (later <= 0 ? "no later record"
