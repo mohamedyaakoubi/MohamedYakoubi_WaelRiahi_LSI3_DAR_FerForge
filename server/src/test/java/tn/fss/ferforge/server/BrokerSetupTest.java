@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.jms.Connection;
@@ -11,19 +12,30 @@ import jakarta.jms.JMSException;
 import jakarta.jms.MessageConsumer;
 import jakarta.jms.Session;
 import jakarta.jms.TextMessage;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.activemq.ActiveMQConnectionFactory;
 import org.apache.activemq.broker.BrokerService;
+import org.apache.activemq.broker.region.policy.ConstantPendingMessageLimitStrategy;
 import org.apache.activemq.broker.region.policy.LastImageSubscriptionRecoveryPolicy;
 import org.apache.activemq.broker.region.policy.PolicyEntry;
 import org.apache.activemq.command.ActiveMQTopic;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import tn.fss.ferforge.messaging.EventPublisher;
+import tn.fss.ferforge.messaging.RankingEvent;
 import tn.fss.ferforge.messaging.Topics;
 
-/** Design section 6, ADR 0013 and threat model T77: the embedded broker's settings and who may write to it. */
+/** Design section 6, ADR 0013, threat model T77 and T86: the embedded broker's settings, limits and who may write to it. */
 class BrokerSetupTest {
 
     private static final String PASSWORD = BrokerSetup.newPassword();
+
+    @TempDir
+    Path temp;
 
     @Test
     void theBrokerHasItsNameNoMessageStoreAndNoJmx() {
@@ -105,6 +117,67 @@ class BrokerSetupTest {
             assertThrows(JMSException.class, () -> new EventPublisher(url(broker), "admin", "admin").close());
         } finally {
             broker.stop();
+        }
+    }
+
+    @Test
+    void memoryAndTemporaryStoreHaveFixedLimitsAndTheTemporaryStoreIsInTheGivenFolder() throws Exception {
+        BrokerService broker = BrokerSetup.broker("ferforge", PASSWORD, temp, BrokerSetup.MEMORY_LIMIT_BYTES);
+        assertEquals(BrokerSetup.MEMORY_LIMIT_BYTES, broker.getSystemUsage().getMemoryUsage().getLimit());
+        assertEquals(BrokerSetup.TEMP_LIMIT_BYTES, broker.getSystemUsage().getTempUsage().getLimit());
+        assertEquals(temp.toFile().getAbsoluteFile(), broker.getTmpDataDirectory().getAbsoluteFile(),
+                "the only place the broker writes: /tmp in the read-only container");
+        assertTrue(BrokerSetup.TEMP_LIMIT_BYTES <= 64L * 1024 * 1024, "fits the container's in-memory /tmp");
+    }
+
+    @Test
+    void everyTopicKeepsAtMostAFewPendingMessagesPerSubscriber() {
+        for (String topic : List.of(Topics.RANKING, Topics.PRESENCE, "any.other.topic")) {
+            PolicyEntry entry = BrokerSetup.catchUpPolicy().getEntryFor(new ActiveMQTopic(topic));
+            assertTrue(entry.getPendingMessageLimitStrategy() instanceof ConstantPendingMessageLimitStrategy, topic);
+            assertEquals(BrokerSetup.PENDING_PER_SUBSCRIBER,
+                    ((ConstantPendingMessageLimitStrategy) entry.getPendingMessageLimitStrategy()).getLimit(), topic);
+        }
+    }
+
+    /**
+     * T86: a screen that stops reading must never hold up the publisher, which sits on the scoring
+     * path. The broker gets a tiny memory limit so that, without the per-subscriber limit, it fills
+     * after a few hundred messages and ActiveMQ's flow control blocks the publisher for good.
+     */
+    @Test
+    void aStuckSubscriberNeverHoldsUpThePublisher() throws Exception {
+        BrokerService broker = BrokerSetup.broker("stuck-test", PASSWORD, temp, 512 * 1024);
+        String url = broker.addConnector("tcp://127.0.0.1:0").getPublishableConnectString();
+        broker.start();
+        broker.waitUntilStarted();
+        CountDownLatch never = new CountDownLatch(1);
+        AtomicInteger seen = new AtomicInteger();
+        Connection stuck = new ActiveMQConnectionFactory(url + "?jms.prefetchPolicy.topicPrefetch=1").createConnection();
+        try (EventPublisher publisher = new EventPublisher(url, BrokerSetup.PUBLISHER, PASSWORD)) {
+            Session session = stuck.createSession(false, Session.AUTO_ACKNOWLEDGE);
+            session.createConsumer(session.createTopic(Topics.RANKING)).setMessageListener(message -> {
+                seen.incrementAndGet();
+                try {
+                    never.await(); // a screen that froze while handling its first message
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            stuck.start();
+            String padding = "x".repeat(1000);
+            assertTimeoutPreemptively(Duration.ofSeconds(30), () -> {
+                for (int i = 1; i <= 5_000; i++) {
+                    publisher.publish(Topics.RANKING, new RankingEvent(i, "R1", 300,
+                            List.of(new RankingEvent.Row("team-a", padding, i, 1))).toJson());
+                }
+            }, "5,000 publishes must finish while one subscriber reads nothing");
+            assertTrue(seen.get() >= 1, "the stuck subscriber did receive a message");
+        } finally {
+            never.countDown();
+            stuck.close();
+            broker.stop();
+            broker.waitUntilStopped();
         }
     }
 }

@@ -23,7 +23,7 @@ Honest judge; dishonest judge (wants to change, add or late-submit scores); team
 
 ## 3. Trust boundaries
 
-1. Laptop to cloud machine: private network (Tailscale, WireGuard encryption). RMI and JMS have no TLS of their own yet (T12, section 4t).
+1. Laptop to cloud machine: private network (Tailscale, WireGuard encryption); RMI and JMS carry no TLS of their own, and every message that matters is signed (ADR 0020).
 2. Inside the cloud machine: containers on one private network; only the web gateway is published to the internet.
 3. Browser to web gateway: HTTPS and WSS.
 4. Cloud machine to outside services: Neon (TLS), Hedera testnet (SDK over TLS), Gemini (TLS, service-account identity of the machine, no key file).
@@ -43,7 +43,7 @@ Honest judge; dishonest judge (wants to change, add or late-submit scores); team
 | T9 | R | A judge denies having sent a score. | Signed scores in the record. | `ScoringTest`, `ScorePayloadTest` (S1); `AuditTest` (S5) |
 | T10 | R | The organizer denies having extended a round. | Extensions are records with a reason, anchored. | `RoundsTest` (S2: an extension needs a reason); `CommandRecordTest`, `AuditTest` (S5); `AnchorWorkerTest` (S6: round events are anchored at once) |
 | T11 | I | A reviewed team learns who reviewed them. | Judge ids are pseudonyms chosen by the organizer, and names never reach the server: only the organizer (the teacher in peer review) can map an id to a person. Team-facing views and exports leave the id out. | `OrganizerTest` (S2: ids are the organizer's); S9 views |
-| T12 | I | Network eavesdropping on scores. | The private network: Tailscale's WireGuard encrypts every packet between the laptops and the cloud machine, and the private ports are published on that network only. **Not built:** RMI and JMS have no TLS of their own, so a machine already on the private network, or a process on the cloud machine, could read them (section 4t). | `DeploymentExposureTest` (S10: the ports are published on the private address only); cloud firewall listing of 2026-12-06 (S10, section 4t) |
+| T12 | I | Network eavesdropping on scores. | The private network: Tailscale's WireGuard encrypts every packet between the laptops and the cloud machine, and the private ports are published on that network only. **Accepted (ADR 0020):** RMI and JMS have no TLS of their own, so a machine already on the private network, or a process on the cloud machine, could read them (section 4t). | `DeploymentExposureTest` (S10: the ports are published on the private address only); cloud firewall listing of 2026-12-06 (S10, section 4t) |
 | T13 | D | Flooding the server with scores or heartbeats. | A malformed score (missing field, field over 64 characters, odd score id, signature of the wrong size) is refused before any lookup or write (S1); a judge keeps at most one evaluation per team, and apps wait longer after each failed try (T35, S3); heartbeats pass cheap checks (size, rate per address, known judge, new number) before their Ed25519 signature is checked (T40, S4). S10 adds a per-judge allowance of calls on the score and AI services (T76). | `ScoringTest` (S1); `DeliveryTest` (S3); `PresenceListenerTest` (S4); `CallLimitTest` (S10) |
 | T14 | D | Someone spends the AI budget. | Server-side metering with caps per user, per day and in total; refusal before the call. | `MeteredModelTest`, `CommentChecksTest` (S8); `CallLimitTest` (S10) |
 | T15 | E | A judge, or anyone on the private network, calls organizer operations (opens, extends or closes a round, issues codes). | A separate remote interface; every organizer command is signed with the organizer's key, bound once with a bootstrap code; no default organizer. | `OrganizerTest` (S2) |
@@ -369,7 +369,7 @@ Read from the OWASP ASVS repository, `5.0/en`. V1, V3, V4 and V7 were walked in 
 | 11.2.3, 11.4.1, 11.4.3, 11.6.1 strength and approved algorithms | Met | Ed25519 (about 128 bits), SHA-256 |
 | 11.5.1 random values of at least 128 bits | Partly met | Round nonces and gateway challenges have 128 and 256 bits, the broker password 256 bits. Enrollment codes have about 118 bits: enough for 6.5.2 (at least 112, hashed), below 11.5.1's 128. Three more letters would reach 132 bits; the code length is checked by the server and by the web page |
 | 12.1.1, 12.2.1, 12.2.2 TLS to the outside | Met | Browsers (the tunnel's proxy), Neon (`verify-full`), Hedera and Gemini (their SDKs) |
-| 12.3.1, 12.3.3, 12.3.4 encryption between internal services | Not met | RMI and JMS run without TLS. Between machines, WireGuard encrypts them; inside the cloud machine the containers talk in clear on Docker's network. Planned with the TLS work of slice S11 (T12) |
+| 12.3.1, 12.3.3, 12.3.4 encryption between internal services | Not met | RMI and JMS run without TLS. Between machines, WireGuard encrypts them; inside the cloud machine the containers talk in clear on Docker's network. Decided in slice S11 (ADR 0020, T92) |
 | 13.1.1 communication needs documented | Met | Design sections 3.2, 6 and 13 |
 | 13.2.1 components authenticated | Partly met | Judges and the organizer sign each call; the broker now asks the publisher to log in (T77); readers stay anonymous by design. The gateway has no service login to the server: it only passes requests the browser signed, and it holds no key (T60) |
 | 13.2.2, 13.3.2 least privilege | Met | The machine account's three roles (T75); the containers run without root, as different users (design section 13) |
@@ -393,7 +393,49 @@ Read from the OWASP ASVS repository, `5.0/en`. V1, V3, V4 and V7 were walked in 
 | 16.5.1 generic errors | Partly met | The gateway answers with generic texts (T68). Judges' apps get refusals as plain reasons; an unexpected server exception would still reach an enrolled judge's app with its Java type, over the private network |
 | 16.5.2, 16.5.3 safe failure | Met | Sections 4b to 4q |
 
-**Left for later, by owner of the decision:** TLS on RMI and JMS (S11, T12); longer enrollment codes (11.5.1; server and web page change together); a log inventory and dated logs of refused enrollments and calls (16.1.1, 16.3); a browser test for the page's own messages; unit tests for the judge window's advice check.
+**Left for later, by owner of the decision:** longer enrollment codes (11.5.1; server and web page change together); a log inventory and dated logs of refused enrollments and calls (16.1.1, 16.3); a browser test for the page's own messages; unit tests for the judge window's advice check.
+
+## 4u. Threat and failure rows (slice S11: deployment hardening, load, delay)
+
+Threats:
+
+| Id | STRIDE | Threat | Defence | Verified by |
+|---|---|---|---|---|
+| T86 | D | A burst of evaluations, or a room screen that stops reading, fills the broker's memory: ActiveMQ then holds up the publisher, and the publisher sits on the scoring path, so judges' sends hang. | The broker has fixed memory and temporary-store limits; each topic subscriber keeps at most 16 unsent messages, after which the oldest are dropped for that subscriber alone (every ranking carries the whole ranking, so a dropped one loses nothing); the publisher never waits for a slow screen. | `BrokerSetupTest` (limits, and a stuck subscriber that never holds up 5,000 publishes) |
+| T87 | D | Container logs grow without limit (Docker's `json-file` driver keeps everything by default) and fill the 20 GB disk; the record's next write then fails and the server refuses every later score (T19). | Every container's log is rotated at 10 MB, three files kept, set once for the machine's Docker engine; the server's own container also carries the limit on its command line. | `DeploymentFilesTest` |
+| T88 | E | A flaw in the server process gives an attacker the container: they change its program files, keep a foothold, or gain rights through a set-user-id program. | The server runs as user 10001 (not root) with a read-only root file system (only `/data` and a small `/tmp` in memory can be written), every Linux capability dropped, and `no-new-privileges`. | `DeploymentFilesTest`; the hardened container run in `docs/load-test.md` |
+| T89 | D | The server process hangs without exiting, and the machine looks fine. | A health check opens the RMI registry and broker ports every 30 s; Docker shows the container as unhealthy, and the start script prints the state to the serial console. A process that exits or is killed for memory is restarted (`--restart unless-stopped`) and rebuilds its state from the record (S1). | `DeploymentFilesTest`; local hardened run (`healthy`) |
+| T90 | D | The load test runs many bots from one address, trips the heartbeat rate limit (5 packets a second per address, T40), and someone "fixes" the test by raising the limit in production. | The limit is not changed. Judges that enrolled together send in the same second, so one address sends up to one packet per judge in a second, plus a late one: the load tool refuses to send heartbeats for more than 4 judges from one process, and the local run spreads 30 judges over 10 containers, each with its own address. A run from one laptop sends heartbeats for 4 judges and scores for all 30. In the room each laptop has its own private-network address, so real judges never share the limit. | `LoadPlanTest`, `PresenceListenerTest` (the limit itself) |
+| T91 | I | The load tool writes the one-time codes it used into its result files or its console. | Codes are read from the owner-only codes file into memory and handed to the server only; result files hold judge ids, record positions, times and counts. | `EventLogTest`, `LoadPlanTest` |
+| T92 | I, T | Scores, receipts or commands are read or changed on the way between a laptop and the cloud machine (the S11 part of T12: RMI and JMS carry no TLS of their own). | ADR 0020: the ports listen on the private-network address only, and Tailscale encrypts and authenticates every packet with WireGuard; every score, receipt, round view and organizer command is also signed with Ed25519 end to end, so a change on the way is refused whatever the transport. | ADR 0020; `DeploymentFilesTest` (ports bound to the private address); `ScoringTest`, `JudgeClientTest` (signatures) |
+| T93 | D | A judge's call to a machine that vanished (a reset) waits until TCP gives up, and the judge's app looks frozen. | RMI calls end after 15 s waiting for an answer and 5 s for a new connection (`RmiTimeouts`); the outbox keeps the evaluation and sends it when the server is back. | `RmiTimeoutsTest`; reset measurement in `docs/load-test.md` |
+
+Failure rows:
+
+| Failure | Effect without a defence | Defence | Verified by |
+|---|---|---|---|
+| The server runs out of memory under load | The kernel kills it in the middle of a round | Heap sized as a share of the container's limit, broker limits (T86); measured peak under 30 judges and 100 viewers well below the limit; if it is killed anyway, Docker restarts it and the record rebuilds the state | `BrokerSetupTest`; load run (`docs/load-test.md`) |
+| A room screen or a gateway stops reading the topic | The broker's memory fills and the scoring path waits | Per-subscriber limit of 16 pending messages; the oldest are dropped for that subscriber | `BrokerSetupTest` |
+| The disk fills with logs | Record writes fail and scoring stops (T19) | Log rotation for every container (T87) | `DeploymentFilesTest` |
+| The read-only root file system blocks a write the program needs (Java's temporary files, the broker's temporary store) | The server does not start, or fails later | `/tmp` is a small in-memory file system; the broker's temporary store is in `/tmp`; the hardened container was started and loaded locally before the change was kept | local hardened run (`docs/load-test.md`) |
+| The load generator itself is the bottleneck (its own CPU, one address) | Delays are measured too high, or packets are dropped, and the server is blamed | The run records the CPU and memory of every container, including the bots'; bots are spread over several containers | load run files |
+| The server restarts while a judge calls | The call hangs (34 s before S11) | RMI time limits (T93) | reset measurement |
+
+## 4v. ASVS 5.0.0 requirements checked in slice S11
+
+Read from the OWASP ASVS repository, `5.0/en` (chapters V2, V12, V13, V15, V16), on 2026-12-06.
+
+- v5.0.0-12.3.1 (an encrypted protocol for all connections to and from the application): RMI, JMS and UDP travel inside WireGuard (Tailscale), never on the open internet (ADR 0020); the gateway is reached over HTTPS; Neon and Hedera over TLS.
+- v5.0.0-12.3.3 (transport encryption between internal HTTP-based services): the gateway's calls to the server stay on the machine and on the private network.
+- v5.0.0-12.3.4 (internal TLS trusts only specific certificates): not met with TLS; ADR 0020 records why WireGuard keys (one per device, approved in the private network) and the pinned server signing key (T33) take that role.
+- v5.0.0-12.3.5 (intra-service communication uses strong authentication of each endpoint): every device in the private network has its own WireGuard key; every judge and the organizer sign each request with their own Ed25519 key, and the server signs every answer that matters.
+- v5.0.0-13.1.1 (communication needs documented): design section 3.2 and the port list in `deploy/vm-startup.sh`.
+- v5.0.0-13.2.2 (least privilege between components): the server and the gateway run as different users; the server's container has no capability and a read-only root file system.
+- v5.0.0-13.4.2 (debug modes off): no JMX on the broker, no debug port on any Java process.
+- v5.0.0-15.1.3 (documentation names the time-consuming functionality): `docs/load-test.md` gives the measured cost of a send, a ranking push and a presence picture under 30 judges and 100 viewers.
+- v5.0.0-15.2.2 (defences against loss of availability): broker limits, container memory limits, log rotation, health check, restart policy.
+- v5.0.0-15.2.3 (only the functionality production needs): the server image holds the Java runtime and one jar; nothing is installed for the health check (it uses the shell already in the base image).
+- v5.0.0-16.5.3 (fail gracefully): a killed server restarts by itself and resumes from its record; judges' outboxes resend.
 
 ## 4w. Threats and failure rows (slice S12: installers, clean-PC test, judge bots)
 

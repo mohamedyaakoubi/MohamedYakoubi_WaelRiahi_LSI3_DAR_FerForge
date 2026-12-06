@@ -16,5 +16,12 @@ VOLUME /data
 # RMI registry, RMI service, JMS broker. Published only on the private network (see deploy/vm-startup.sh).
 EXPOSE 1099 1100 61616 9876/udp
 
+# Healthy while the RMI registry and the broker accept connections (threat model T89). It uses the
+# shell already in the base image, so nothing is installed for it.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD ["bash", "-c", "</dev/tcp/127.0.0.1/1099 && </dev/tcp/127.0.0.1/61616"]
+
+# The heap follows the container's memory limit; out of memory, the JVM exits and Docker restarts it,
+# and the server rebuilds its state from the record, instead of running on half alive (threat model T86).
 # The deserialization allow-list is installed by the program itself at start (SerialFilters.installJvmFilter).
-ENTRYPOINT ["java", "-jar", "/app/ferforge-server.jar"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=60", "-XX:+ExitOnOutOfMemoryError", "-jar", "/app/ferforge-server.jar"]

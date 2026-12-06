@@ -23,6 +23,7 @@
         <module>organizer-console</module>
         <module>audit-tool</module>
         <module>gateway</module>
+        <module>load-test</module>
     </modules>
 
     <properties>

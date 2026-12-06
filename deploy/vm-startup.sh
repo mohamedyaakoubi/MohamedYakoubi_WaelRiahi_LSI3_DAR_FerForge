@@ -12,6 +12,15 @@ if ! command -v docker >/dev/null; then
   apt-get update -q && apt-get install -yq docker.io
   systemctl enable --now docker
 fi
+# Every container's log is rotated at 10 MB, three files kept (threat model T87): Docker's json-file
+# driver keeps everything by default, and a full disk stops the record's writes. The engine reads this
+# file at start and applies it to containers created after; every container below is created anew.
+if [ ! -f /etc/docker/daemon.json ]; then
+  printf '%s\n' '{"log-driver":"json-file","log-opts":{"max-size":"10m","max-file":"3"}}' > /etc/docker/daemon.json
+  systemctl restart docker
+elif ! grep -q '"max-size"' /etc/docker/daemon.json; then
+  echo "WARNING: /etc/docker/daemon.json has no log size limit; left unchanged"
+fi
 if ! command -v tailscale >/dev/null; then
   curl -fsSL https://tailscale.com/install.sh | sh
 fi
@@ -71,7 +80,12 @@ if [ -n "$IMAGE" ]; then
   fi
   unset SERVER_KEY
   # Ports are published on the private-network address only; the cloud firewall also blocks them.
+  # Locked down (threat model T86 to T89): read-only root file system with a small in-memory /tmp
+  # (Java's temporary files and the broker's temporary store), no Linux capability, no privilege
+  # gain, memory and process limits, its own log limit; restarted when it exits.
   docker run -d --name ferforge-server --restart unless-stopped \
+    --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges \
+    --memory 640m --memory-swap 640m --pids-limit 1024 --log-opt max-size=10m --log-opt max-file=3 \
     -p "$TS_IP:1099:1099" -p "$TS_IP:1100:1100" -p "$TS_IP:61616:61616" -p "$TS_IP:9876:9876/udp" \
     -v /var/lib/ferforge:/data \
     -e FERFORGE_DATA="/data/$EVENT_FOLDER" \
@@ -93,6 +107,7 @@ if [ -n "$IMAGE" ]; then
     sleep 2
   done
   docker logs ferforge-server 2>&1 | grep -E "Fer forge server ready|Exception|ERROR" | tail -5 || true
+  echo "server container health: $(docker inspect -f '{{.State.Health.Status}}' ferforge-server 2>/dev/null || echo unknown)"
 
   # The fairness analysis, after the server: if it fails to start, scoring still runs. Its two
   # containers publish no port and sit on an internal network (no way in or out of the machine)

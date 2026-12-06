@@ -1,0 +1,13 @@
+{
+  "eventId": "load-test",
+  "title": "Load test: six teams before thirty judges",
+  "teams": [
+    {"id": "team-a", "name": "Team Atlas", "onTime": true},
+    {"id": "team-b", "name": "Team Bastion", "onTime": true},
+    {"id": "team-c", "name": "Team Cedar", "onTime": true},
+    {"id": "team-d", "name": "Team Delta", "onTime": true},
+    {"id": "team-e", "name": "Team Ember", "onTime": true},
+    {"id": "team-f", "name": "Team Fjord", "onTime": true}
+  ],
+  "grid": "../grids/hackathon-jury.json"
+}
