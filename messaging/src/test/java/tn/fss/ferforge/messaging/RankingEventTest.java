@@ -24,6 +24,19 @@ class RankingEventTest {
     }
 
     @Test
+    void equalAveragesShareARankAndTeamsWithNoEvaluationComeLastWithoutOne() {
+        var first = new RankingEvent.Row("a", "A", 190, 3);
+        var tied1 = new RankingEvent.Row("b", "B", 180, 4);
+        var tied2 = new RankingEvent.Row("c", "C", 180, 4);
+        var none = new RankingEvent.Row("d", "D", 10, 0); // only the points the system fills in
+        var last = new RankingEvent.Row("e", "E", 0, 1);
+        assertEquals(List.of(new RankingEvent.Ranked(1, first), new RankingEvent.Ranked(2, tied1), new RankingEvent.Ranked(2, tied2),
+                new RankingEvent.Ranked(4, last), new RankingEvent.Ranked(0, none)),
+                RankingEvent.ranked(List.of(first, tied1, tied2, none, last)));
+        assertEquals(List.of(), RankingEvent.ranked(List.of()));
+    }
+
+    @Test
     void anotherEventTypeIsRefused() {
         assertThrows(IllegalArgumentException.class,
                 () -> RankingEvent.fromJson("{\"type\":\"presence\",\"seq\":1}"));
