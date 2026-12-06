@@ -16,7 +16,9 @@ import tn.fss.ferforge.common.rmi.ScoreService;
  * all resend at the same moment after a cut. After a failure the service is looked up again
  * through JNDI, which also covers a server restart (remote references from before it stop
  * working). An evaluation becomes received only with a receipt that verifies with the pinned
- * server key; a resent one gets the server's first receipt, so it counts once.
+ * server key; a resent one gets the server's first receipt, so it counts once. A "wait" answer
+ * ({@link Receipt#BUSY}: the judge used up their allowance of calls, threat model T76) is not a
+ * refusal: the evaluation stays waiting and the pass ends as after a failure.
  */
 public final class Delivery {
 
@@ -59,6 +61,11 @@ public final class Delivery {
                 }
                 outbox.tried(entry.scoreId());
                 Receipt receipt = service.submit(entry.score());
+                if (!receipt.accepted() && Receipt.BUSY.equals(receipt.reason())) {
+                    failuresInARow++;
+                    problem = "the server asks to wait: too many calls";
+                    return waitAfter(failuresInARow);
+                }
                 if (!receipt.accepted()) {
                     outbox.refused(entry.scoreId(), receipt.reason());
                 } else if (receipt.scoreId().equals(entry.scoreId()) && JudgeClient.receiptIsGenuine(receipt, serverKey.get())) {

@@ -11,6 +11,12 @@ import java.io.Serializable;
 public record Receipt(String scoreId, boolean accepted, String reason, long position, String recordHash,
                       long serverReceivedMillis, byte[] serverSignature) implements Serializable {
 
+    /**
+     * The reason given when a judge has used up their allowance of calls (threat model T76). It is
+     * not a refusal of the evaluation: the app keeps it waiting and sends it again later.
+     */
+    public static final String BUSY = "busy: too many calls from this judge; send again in a moment";
+
     public static Receipt rejected(String scoreId, String reason) {
         return new Receipt(scoreId, false, reason, -1, "", 0, new byte[0]);
     }
