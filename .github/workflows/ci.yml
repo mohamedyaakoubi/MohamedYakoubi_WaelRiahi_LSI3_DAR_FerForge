@@ -44,4 +44,4 @@ jobs:
       - name: Install the modules
         run: ./mvnw -B -ntp install -DskipTests
       - name: Run PIT on the logic modules
-        run: ./mvnw -B -ntp -pl common,messaging,server,judge-app,audit-tool org.pitest:pitest-maven:mutationCoverage
+        run: ./mvnw -B -ntp -pl common,messaging,server,judge-app,audit-tool,gateway org.pitest:pitest-maven:mutationCoverage

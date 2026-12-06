@@ -1,0 +1,23 @@
+{
+  "name": "fer-forge-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Public page of Fer forge: live ranking, audit status and peer review.",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "contrast": "node scripts/contrast.mjs",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@fontsource/ibm-plex-sans": "5.3.1",
+    "@tabler/core": "1.8.1",
+    "@tabler/icons": "3.55.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
+  }
+}

@@ -21,6 +21,7 @@
         <module>organizer-app</module>
         <module>organizer-console</module>
         <module>audit-tool</module>
+        <module>gateway</module>
     </modules>
 
     <properties>
@@ -50,6 +51,8 @@
         <google-genai.version>2.7.0</google-genai.version>
         <pitest.version>1.30.2</pitest.version>
         <pitest-junit5.version>1.2.3</pitest-junit5.version>
+        <!-- The web gateway's HTTP and WebSocket server (Jetty 12.1, the supported line; ADR 0011). -->
+        <jetty.version>12.1.16</jetty.version>
 
         <!-- Must equal tn.fss.ferforge.common.security.SerialFilters.PATTERN (checked by WalkingSkeletonTest). -->
         <ferforge.serialFilter>maxdepth=20;maxrefs=10000;maxbytes=1048576;maxarray=1048576;tn.fss.ferforge.common.dto.*;java.lang.String;java.lang.Number;java.lang.Long;java.lang.Integer;java.lang.Boolean;java.lang.Enum;java.lang.Record;java.time.Ser;java.util.ImmutableCollections$*;java.util.CollSer;java.lang.Object;java.util.ArrayList;java.rmi.server.*;java.rmi.dgc.*;java.rmi.Remote;java.lang.reflect.Proxy;jdk.proxy*;tn.fss.ferforge.common.rmi.*;java.lang.Throwable;java.lang.Exception;java.lang.RuntimeException;java.lang.Error;java.io.IOException;java.rmi.*Exception;java.rmi.ServerError;java.lang.StackTraceElement;java.util.Collections$EmptyList;java.util.Collections$UnmodifiableRandomAccessList;java.util.Collections$UnmodifiableList;java.util.Collections$UnmodifiableCollection;!*</ferforge.serialFilter>
@@ -57,6 +60,13 @@
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>org.eclipse.jetty</groupId>
+                <artifactId>jetty-bom</artifactId>
+                <version>${jetty.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <dependency>
                 <groupId>org.junit</groupId>
                 <artifactId>junit-bom</artifactId>

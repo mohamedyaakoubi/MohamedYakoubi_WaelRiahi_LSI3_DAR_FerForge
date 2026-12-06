@@ -53,6 +53,9 @@ This builds the nine modules and runs every test, including one test that starts
 | `judge-app` | The judge's window (JavaFX), built from the round's grid; its outbox and its heartbeats |
 | `projector-app` | The room's live ranking (JavaFX) |
 | `judge-bot` | A judge without a window, for delay measurements and load tests |
+| `gateway` | The web gateway: HTTP and WebSocket for the public page, with its limits and checks |
+
+The folder `web` is the public page (TypeScript): live ranking, audit status, peer-review form.
 
 The folder `grids` holds grading grids (the course's peer-review grid, with the teacher's wording, and a hackathon jury grid); the folder `events` holds sample events that use them.
 
@@ -92,6 +95,27 @@ The folder `grids` holds grading grids (the course's peer-review grid, with the 
    With `FERFORGE_OUTBOX_DIR` set to a folder, the bot sends through the judge app's outbox instead, and writes when each evaluation was made, when the server answered and how many tries it took: run it while the server restarts to see the outbox at work. In both modes the bot sends a heartbeat every 2 seconds from enrollment to the end, like the judge app; `FERFORGE_STAY_S` keeps it going that many seconds after the evaluations, to watch it on the console.
 
 To use another computer, set `FERFORGE_HOST` to the server's address before starting the organizer tool, the console, the judge app, the projector or the bot.
+
+### The public page, on one computer
+
+The page needs Node.js 22.12 or later to build. The gateway then serves it next to its own answers:
+
+```
+cd web && npm ci --ignore-scripts && npm test && npm run build && cd ..
+FERFORGE_ALLOWED_ORIGINS=http://localhost:8080 FERFORGE_WEB_DIR=web/dist java -jar gateway/target/ferforge-gateway.jar
+```
+
+Open `http://localhost:8080`. The ranking follows the round live; **Audit status** shows the check of the record and its public pages; under **Peer review** a reviewer types a one-time code from `issue-codes`, fills in the form and sends it, signed in the browser (Chrome or Edge 137, Firefox 129, Safari 17, or later). Once the round is closed, reviewers can read the comments about their own team there.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FERFORGE_ALLOWED_ORIGINS` | none, required | The addresses of the pages that may use the gateway, separated by commas |
+| `FERFORGE_GATEWAY_HOST`, `FERFORGE_GATEWAY_PORT` | `127.0.0.1`, `8080` | Where the gateway listens (plain HTTP; a proxy in front adds HTTPS) |
+| `FERFORGE_HOST`, `FERFORGE_RMI_PORT`, `FERFORGE_BROKER_PORT` | `localhost`, `1099`, `61616` | The score server |
+| `FERFORGE_RECORD_FILE`, `FERFORGE_COMMENTS_FILE` | `data/journal.jsonl`, `data/feedback.jsonl` | The two files the gateway reads |
+| `FERFORGE_TRUSTED_PROXIES` | none | IP addresses of the proxies whose `X-Forwarded-For` is believed |
+| `FERFORGE_WEB_DIR` | none | The built page, when the gateway serves it itself |
+| `FERFORGE_HEDERA_TOPIC`, `FERFORGE_ANCHOR_EVENT` | none | The anchor topic and the event's name in it (the server's data folder name), to compare the record with the ledger |
 
 ### Organizer commands
 
