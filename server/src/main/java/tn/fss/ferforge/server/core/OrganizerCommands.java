@@ -34,15 +34,17 @@ final class OrganizerCommands {
     private final Scoring scoring;
     private final Ranking ranking;
     private final Clock clock;
+    private final RecordWriter record;
     private long lastSeq;
     private LastCommand lastCommand;
 
-    OrganizerCommands(Enrollment enrollment, EventState state, Scoring scoring, Ranking ranking, Clock clock) {
+    OrganizerCommands(Enrollment enrollment, EventState state, Scoring scoring, Ranking ranking, Clock clock, RecordWriter record) {
         this.enrollment = enrollment;
         this.state = state;
         this.scoring = scoring;
         this.ranking = ranking;
         this.clock = clock;
+        this.record = record;
     }
 
     /** While the record is read at start: the highest command number already used. */
@@ -78,6 +80,7 @@ final class OrganizerCommands {
             return CommandResult.refused("arguments are not a JSON object");
         }
         CommandResult result;
+        record.beginCommand(command); // every record this command writes carries it (T44)
         try {
             result = switch (command.name()) {
                 case "create-event" -> createEvent(args, command.seq());
@@ -95,6 +98,8 @@ final class OrganizerCommands {
             result = CommandResult.refused(e.getMessage());
         } catch (ClassCastException | NullPointerException e) {
             result = CommandResult.refused("an argument is missing or has the wrong type");
+        } finally {
+            record.endCommand();
         }
         if (result.ok()) {
             lastSeq = command.seq();
