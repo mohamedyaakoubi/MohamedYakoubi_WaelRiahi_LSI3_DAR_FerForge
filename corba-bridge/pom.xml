@@ -164,8 +164,12 @@
                         <param>tn.fss.ferforge.bridge.BridgeMain</param>
                         <param>tn.fss.ferforge.bridge.CorbaAnalyser</param>
                     </excludedClasses>
+                    <!-- PIT talks to its worker through Java serialization, so the bridge's filter (refuse
+                         everything) must not be set there; its test runs in the normal build. -->
+                    <parseSurefireArgLine>false</parseSurefireArgLine>
                     <excludedTestClasses>
                         <param>tn.fss.ferforge.bridge.CorbaIntegrationTest</param>
+                        <param>tn.fss.ferforge.bridge.SerialFilterTest</param>
                     </excludedTestClasses>
                     <mutationThreshold>70</mutationThreshold>
                     <outputFormats>

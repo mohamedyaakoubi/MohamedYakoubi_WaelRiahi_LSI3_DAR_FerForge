@@ -8,6 +8,8 @@ import FerForge.AnalysisReport;
 import FerForge.AnalysisRequest;
 import FerForge.InvalidRequest;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -113,9 +115,31 @@ class BridgeTest {
     void anUnexpectedErrorGivesAGenericAnswer() throws Exception {
         FakeAnalyser fake = new FakeAnalyser();
         fake.failure = new IllegalStateException("internal detail 12345");
-        JsonNode out = answer(new Bridge(fake, 5_000), Requests.analyse(Requests.request()).toString());
+        PrintStream before = System.err;
+        ByteArrayOutputStream log = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(log, true));
+        JsonNode out;
+        try {
+            out = answer(new Bridge(fake, 5_000), Requests.analyse(Requests.request()).toString());
+        } finally {
+            System.setErr(before);
+        }
         assertEquals("analysis failed", out.get("error").asText());
         assertFalse(out.toString().contains("12345"));
+        assertTrue(log.toString().contains("java.lang.IllegalStateException"), "the log names the kind of error");
+        assertFalse(log.toString().contains("12345"), "and never its text, which may quote the request");
+    }
+
+    @Test
+    void aStoppedCallerGetsAnAnswerAndStaysStopped() throws Exception {
+        FakeAnalyser fake = new FakeAnalyser();
+        fake.hold = new CountDownLatch(1);
+        Bridge bridge = new Bridge(fake, 5_000);
+        Thread.currentThread().interrupt();
+        String out = bridge.handle(Requests.analyse(Requests.request()).toString());
+        assertTrue(Thread.interrupted(), "the interruption is passed on");
+        assertEquals("{\"ok\":false,\"error\":\"stopping\"}", out);
+        fake.hold.countDown();
     }
 
     @Test
@@ -142,6 +166,7 @@ class BridgeTest {
         assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(3));
         // the call is still running in the service: a new one would pile up, so it is refused
         assertEquals("busy", answer(bridge, Requests.analyse(Requests.request()).toString()).get("error").asText());
+        assertFalse(bridge.idle());
         fake.hold.countDown();
         fake.hold = null;
         for (int i = 0; i < 50 && !bridge.idle(); i++) {

@@ -47,6 +47,11 @@ class LineReaderTest {
     }
 
     @Test
+    void aZeroByteIsNotTheEndOfTheStream() throws IOException {
+        assertEquals("a\0b", LineReader.read(in("a\0b\n"), 5));
+    }
+
+    @Test
     void anEmptyLineIsAnEmptyString() throws IOException {
         assertEquals("", LineReader.read(in("\n"), 5));
     }

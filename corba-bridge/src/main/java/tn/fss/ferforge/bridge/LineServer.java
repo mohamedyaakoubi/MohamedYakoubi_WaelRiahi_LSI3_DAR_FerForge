@@ -99,7 +99,6 @@ public final class LineServer implements AutoCloseable {
             return LineReader.read(in, maxLineBytes);
         } catch (LineReader.TooLong e) {
             write(s, Bridge.error("request too long"));
-            s.shutdownOutput();
             return null;
         }
     }
@@ -115,7 +114,6 @@ public final class LineServer implements AutoCloseable {
 
     private static void write(Socket s, String line) throws IOException {
         s.getOutputStream().write((line + "\n").getBytes(StandardCharsets.UTF_8));
-        s.getOutputStream().flush();
     }
 
     @Override

@@ -2,11 +2,13 @@ package tn.fss.ferforge.bridge;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -134,19 +136,16 @@ class LineServerTest {
     }
 
     @Test
-    void closingStopsAccepting() throws Exception {
-        start(line -> "ok", 4, 100, 5_000);
+    void closingEndsOpenConnectionsAndAcceptsNoMore() throws Exception {
+        start(line -> "ok", 4, 100, 60_000);
         int port = server.port();
+        Socket s = connect();
+        BufferedReader in = reader(s);
+        send(s, "x");
+        assertEquals("ok", in.readLine());
         server.close();
         server = null;
-        boolean refused = false;
-        try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress("127.0.0.1", port), 1_000);
-            s.setSoTimeout(1_000);
-            refused = reader(s).readLine() == null;
-        } catch (java.io.IOException e) {
-            refused = true;
-        }
-        assertTrue(refused);
+        assertNull(in.readLine(), "the open connection ends at once, not after its idle time");
+        assertThrows(ConnectException.class, () -> new Socket("127.0.0.1", port).close());
     }
 }

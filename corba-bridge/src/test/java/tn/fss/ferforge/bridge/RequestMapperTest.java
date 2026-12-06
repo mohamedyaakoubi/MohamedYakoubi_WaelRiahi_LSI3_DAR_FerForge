@@ -64,6 +64,15 @@ class RequestMapperTest {
         ObjectNode deep = Requests.request();
         ((ObjectNode) deep.get("evaluations").get(0)).put("extra", 1);
         assertEquals("unexpected field extra", refused(deep));
+        for (String list : new String[] {"criteria", "teams", "assigned"}) {
+            ObjectNode nested = Requests.request();
+            ((ObjectNode) nested.get(list).get(0)).put("extra", 1);
+            assertEquals("unexpected field extra", refused(nested), list);
+        }
+        ObjectNode mark = Requests.request();
+        ((ObjectNode) mark.get("evaluations").get(0).get("marks").get(0)).put("extra", 1);
+        assertEquals("unexpected field extra", refused(mark));
+        assertEquals("unexpected field (odd name)", refused(Requests.request().put("<b> \n", 1)), "a name is never echoed as it came");
         assertEquals("the request must be an object", refused("[1,2]"));
     }
 
