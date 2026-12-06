@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use Fer forgé or build on it, please cite it as below."
+type: software
+title: "Fer forgé"
+abstract: "A distributed jury system for hackathons and class peer reviews: signed scores, a live ranking on every screen, and an audit that shows any change."
+authors:
+  - family-names: "Yakoubi"
+    given-names: "Mohamed"
+  - family-names: "Riahi"
+    given-names: "Wael"
+repository-code: "https://github.com/mohamedyaakoubi/MohamedYakoubi_WaelRiahi_LSI3_DAR_FerForge"
+url: "https://ferforge.mohamedyaakoubi.com"
+license: Apache-2.0
+date-released: "2026-12-07"
+keywords:
+  - distributed systems
+  - Java RMI
+  - JMS
+  - CORBA
+  - peer review
+  - Hedera

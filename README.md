@@ -436,8 +436,19 @@ Built by **Mohamed Yakoubi**: [mohamedyaakoubi.com](https://mohamedyaakoubi.com)
 
 Mini project of the course *Développement d'applications réparties*, LSI 3, Faculté des Sciences de Sfax, 2026-2027. Teacher: Amal Abid.
 
-## Licence
+## Licence and credits
 
-The code is under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE).
+Copyright 2026 Mohamed Yakoubi and Wael Riahi.
 
-The photo of the gate is "Wrought iron gate St Michael's church" by MauraWen, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Wrought_iron_gate_St_Michael%27s_church.jpg), cropped and resized. It is not covered by the Apache License.
+The code and the documents of this repository are under the Apache License, Version 2.0, with its text unchanged. The full text is in [LICENSE](LICENSE), and the credit that travels with the code is in [NOTICE](NOTICE).
+
+**If you copy or change Fer forgé and share it,** the licence asks four things (its section 4): give a copy of the licence, mark the files that you changed, keep the copyright notices, and keep the credit of `NOTICE` in your copy. The licence gives no right to use the name Fer forgé for another product (its section 6), so a changed copy should take a name of its own; it may say that it is based on Fer forgé.
+
+**Please credit the work you build on,** as Fer forgé credits the work below. A line such as "Based on Fer forgé by Mohamed Yakoubi and Wael Riahi", with a link to this repository, is enough. GitHub's button "Cite this repository" gives a citation, from [CITATION.cff](CITATION.cff).
+
+**Fer forgé is built on the work of others:**
+
+- Java libraries: Apache ActiveMQ, Jackson, gRPC, the Hedera Java SDK and the Google Gen AI SDK (Apache 2.0), Jetty (EPL 2.0 or Apache 2.0), JavaFX (GPL 2 with the Classpath Exception), AtlantaFX and SLF4J (MIT), and the PostgreSQL JDBC driver (BSD 2-Clause).
+- Python: numpy (BSD 3-Clause and others), and omniORB and omniORBpy (their libraries under the LGPL 2.1, their tools under the GPL 2; omniORB places no restriction on the code its IDL compiler produces).
+- The public page: Tabler (MIT), built with Vite (MIT).
+- The photo of the gate: "Wrought iron gate St Michael's church" by MauraWen, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Wrought_iron_gate_St_Michael%27s_church.jpg), cropped and resized. It is not covered by the Apache License.
