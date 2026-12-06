@@ -9,6 +9,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import tn.fss.ferforge.common.dto.CommandResult;
 import tn.fss.ferforge.messaging.PresenceEvent;
+import tn.fss.ferforge.ui.Tone;
 
 /** F7 and F17: the organizer sees who is here, what each judge still owes, and whether it is live. */
 class ConsoleModelTest {
@@ -69,5 +70,15 @@ class ConsoleModelTest {
         assertEquals("Live", ConsoleModel.connection(true, null));
         assertEquals("Connecting to the server", ConsoleModel.connection(false, null));
         assertEquals("Reconnecting since 14:05:10", ConsoleModel.connection(false, LocalTime.of(14, 5, 10)));
+    }
+
+    @Test
+    void presenceAndLivenessGetATone() {
+        assertEquals(Tone.OK, ConsoleModel.presenceTone("here"));
+        assertEquals(Tone.WARN, ConsoleModel.presenceTone("away, last seen 42 s ago"));
+        assertEquals(Tone.IDLE, ConsoleModel.presenceTone("never seen"));
+        assertEquals(Tone.OK, ConsoleModel.connectionTone(ConsoleModel.connection(true, null)));
+        assertEquals(Tone.WARN, ConsoleModel.connectionTone(ConsoleModel.connection(false, null)));
+        assertEquals(Tone.WARN, ConsoleModel.connectionTone(ConsoleModel.connection(false, LocalTime.of(9, 0))));
     }
 }

@@ -1,6 +1,5 @@
 package tn.fss.ferforge.console;
 
-import atlantafx.base.theme.PrimerLight;
 import java.io.File;
 import java.nio.file.Path;
 import java.time.LocalTime;
@@ -16,14 +15,19 @@ import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -39,6 +43,8 @@ import tn.fss.ferforge.messaging.EventSubscriber;
 import tn.fss.ferforge.messaging.PresenceEvent;
 import tn.fss.ferforge.organizer.CodesFile;
 import tn.fss.ferforge.organizer.OrganizerClient;
+import tn.fss.ferforge.ui.Look;
+import tn.fss.ferforge.ui.Tone;
 
 /**
  * The organizer's console (design F7, F17): who is here, what each judge still owes, the event and
@@ -66,7 +72,7 @@ public final class ConsoleApp extends Application {
     private final TableView<ConsoleModel.JudgeLine> judges = new TableView<>();
     private final Label refused = new Label();
     private final Label status = new Label();
-    private final Label footer = new Label(ConsoleModel.connection(false, null));
+    private final Label footer = Look.chip(ConsoleModel.connection(false, null), Tone.WARN);
     private ClientIdentity identity;
     private volatile ConsoleConnection connection;
     private final ExecutorService network = Executors.newSingleThreadExecutor(r -> {
@@ -85,18 +91,35 @@ public final class ConsoleApp extends Application {
     public void start(Stage stage) throws Exception {
         SerialFilters.installJvmFilter();
         RmiTimeouts.install(); // calls end after a time limit instead of waiting on a dead connection
-        Application.setUserAgentStylesheet(new PrimerLight().getUserAgentStylesheet());
         identity = ClientIdentity.loadOrCreate(Path.of(System.getProperty("user.home"), ".ferforge",
                 System.getenv().getOrDefault("FERFORGE_ORGANIZER_PROFILE", "organizer") + ".properties"));
 
-        header.setStyle("-fx-font-size: 20px; -fx-font-weight: bold;");
+        header.getStyleClass().add("total");
         for (Label line : List.of(header, refused, status)) {
             line.setWrapText(true);
             line.setMinHeight(Region.USE_PREF_SIZE); // otherwise the box keeps one line and cuts the text
         }
+        refused.getStyleClass().add("banner-note");
+        refused.setMaxWidth(Double.MAX_VALUE);
+        refused.managedProperty().bind(refused.textProperty().isNotEmpty());
+        refused.visibleProperty().bind(refused.textProperty().isNotEmpty());
+        status.getStyleClass().add("status-line");
         judges.getColumns().add(column("Judge", ConsoleModel.JudgeLine::judgeId, 160));
-        judges.getColumns().add(column("Presence", ConsoleModel.JudgeLine::presence, 260));
-        judges.getColumns().add(column("Evaluations (done/owed)", ConsoleModel.JudgeLine::progress, 220));
+        TableColumn<ConsoleModel.JudgeLine, String> presenceColumn = column("Presence", ConsoleModel.JudgeLine::presence, 280);
+        presenceColumn.setCellFactory(col -> new TableCell<>() {
+            @Override
+            protected void updateItem(String text, boolean empty) {
+                super.updateItem(text, empty);
+                getStyleClass().removeIf(c -> c.startsWith("tone-"));
+                setText(empty ? null : text);
+                if (!empty && text != null) {
+                    getStyleClass().add(ConsoleModel.presenceTone(text).styleClass());
+                }
+            }
+        });
+        judges.getColumns().add(presenceColumn);
+        judges.getColumns().add(column("Evaluations (done/owed)", ConsoleModel.JudgeLine::progress, 200));
+        judges.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         judges.setPlaceholder(new Label("No judge enrolled yet"));
         VBox.setVgrow(judges, Priority.ALWAYS);
         bootstrapCode.setPromptText("bootstrap code, first time only");
@@ -104,23 +127,86 @@ public final class ConsoleApp extends Application {
         judgeId.setPromptText("judge id");
         ownTeam.setPromptText("own team (peers)");
         teamId.setPromptText("team id");
+        for (TextField field : List.of(host, bootstrapCode, roundId, minutes, extraSeconds, reason, judgeId, ownTeam, teamId)) {
+            field.setMaxWidth(Double.MAX_VALUE);
+            GridPane.setHgrow(field, Priority.ALWAYS);
+        }
+        minutes.setPrefColumnCount(5);
+        extraSeconds.setPrefColumnCount(5);
 
-        VBox root = new VBox(10,
-                row(new Label("Server"), host, button("Connect", this::connect), bootstrapCode, button("Enroll", this::enroll)),
-                header,
-                row(new Label("Round"), roundId, new Label("minutes"), minutes, button("Open", this::openRound),
-                        button("Close", () -> command("close-round", Map.of("roundId", roundId.getText().trim()), "round closed"))),
-                row(new Label("Extend by (s)"), extraSeconds, reason, button("Extend", this::extendRound)),
-                row(new Label("New code"), judgeId, ownTeam, button("Issue to a file...", () -> issueCode(stage))),
-                row(new Label("Team"), teamId, button("Mark late", () -> setOnTime(false)), button("Mark on time", () -> setOnTime(true))),
-                judges, refused, status, footer);
+        Button connectButton = button("Connect", this::connect);
+        Button openButton = button("Open", this::openRound);
+        openButton.getStyleClass().add("accent");
+        Button closeButton = button("Close", () -> command("close-round", Map.of("roundId", roundId.getText().trim()), "round closed"));
+        closeButton.getStyleClass().add("danger");
+        Button issueButton = button("Issue to a file...", () -> issueCode(stage));
+        issueButton.setTooltip(new Tooltip("The code goes into a file you choose and is never shown on screen. Give it to the judge only."));
+
+        GridPane link = grid();
+        link.addRow(0, label("Server"), host, connectButton);
+        link.addRow(1, label("Bootstrap code"), bootstrapCode, button("Enroll", this::enroll));
+        GridPane roundBox = grid();
+        roundBox.addRow(0, label("Round"), roundId, openButton, closeButton);
+        roundBox.addRow(1, label("Minutes"), minutes);
+        roundBox.addRow(2, label("Extend by (s)"), extraSeconds, button("Extend", this::extendRound));
+        roundBox.add(reason, 1, 3, 3, 1);
+        roundBox.add(label("Reason"), 0, 3);
+        GridPane teamBox = grid();
+        teamBox.addRow(0, label("Team"), teamId, button("Mark late", () -> setOnTime(false)),
+                button("Mark on time", () -> setOnTime(true)));
+        GridPane codeBox = grid();
+        codeBox.addRow(0, label("Judge id"), judgeId);
+        codeBox.addRow(1, label("Own team"), ownTeam, issueButton);
+
+        Label updates = label("Live updates");
+        HBox connectionHead = new HBox(8, sectionLabel("Connection"), new Region(), updates, footer);
+        HBox.setHgrow(connectionHead.getChildren().get(1), Priority.ALWAYS);
+        connectionHead.setAlignment(Pos.CENTER_LEFT);
+        VBox connectionBox = new VBox(8, connectionHead, link);
+        connectionBox.getStyleClass().add("panel");
+        VBox controls = new VBox(12, connectionBox, section("Round", roundBox), section("Team", teamBox),
+                section("New judge code", codeBox));
+        controls.setPrefWidth(430);
+        controls.setMinWidth(400);
+        controls.setMaxWidth(470);
+        ScrollPane controlScroll = new ScrollPane(controls);
+        controlScroll.setFitToWidth(true);
+        controlScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        controlScroll.setPrefWidth(450);
+        controlScroll.setMinWidth(420);
+        controlScroll.setMaxWidth(490);
+
+        VBox statePanel = new VBox(header);
+        statePanel.getStyleClass().add("panel");
+        Label judgesLabel = new Label("Judges");
+        judgesLabel.getStyleClass().add("section");
+        VBox right = new VBox(8, statePanel, judgesLabel, judges, refused, status);
+        HBox.setHgrow(right, Priority.ALWAYS);
+        HBox body = new HBox(16, controlScroll, right);
+        VBox.setVgrow(body, Priority.ALWAYS);
+
+        Label title = new Label("Fer forgé");
+        title.getStyleClass().add("page-title");
+        Label role = new Label("Organizer console");
+        role.getStyleClass().add("page-role");
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        Scene scene = new Scene(new VBox(), 1180, 760);
+        boolean dark = Look.darkAtStart();
+        HBox top = new HBox(10, title, role, spacer, Look.themeSwitch(scene, dark));
+        top.setAlignment(Pos.CENTER_LEFT);
+        VBox root = new VBox(12, top, body);
         root.setPadding(new Insets(16));
+        scene.setRoot(root);
+        Look.install(scene, dark);
 
         Timeline refresh = new Timeline(new KeyFrame(Duration.seconds(10), e -> refresh()));
         refresh.setCycleCount(Timeline.INDEFINITE);
         refresh.play();
         stage.setTitle("Fer forgé: organizer console");
-        stage.setScene(new Scene(root, 900, 720));
+        stage.setMinWidth(980);
+        stage.setMinHeight(640);
+        stage.setScene(scene);
         stage.show();
         if (System.getenv("FERFORGE_HOST") != null) {
             connect();
@@ -150,7 +236,7 @@ public final class ConsoleApp extends Application {
             }, this::refresh, watcher());
             Platform.runLater(() -> {
                 disconnectedSince = null;
-                footer.setText(ConsoleModel.connection(true, null));
+                live(ConsoleModel.connection(true, null));
             });
         } catch (Exception e) {
             Platform.runLater(() -> status.setText("Live feed not open: " + e.getMessage()));
@@ -163,13 +249,13 @@ public final class ConsoleApp extends Application {
             public void interrupted() {
                 Platform.runLater(() -> {
                     disconnectedSince = LocalTime.now();
-                    footer.setText(ConsoleModel.connection(false, disconnectedSince));
+                    live(ConsoleModel.connection(false, disconnectedSince));
                 });
             }
 
             @Override
             public void resumed() {
-                Platform.runLater(() -> footer.setText(ConsoleModel.connection(true, null)));
+                Platform.runLater(() -> live(ConsoleModel.connection(true, null)));
             }
         };
     }
@@ -297,12 +383,39 @@ public final class ConsoleApp extends Application {
         refused.setText(ConsoleModel.refused(presence.dropped()));
     }
 
-    private static HBox row(Node... nodes) {
-        return new HBox(8, nodes);
+    private void live(String shown) {
+        Look.setChip(footer, shown, ConsoleModel.connectionTone(shown));
+    }
+
+    private static GridPane grid() {
+        GridPane grid = new GridPane();
+        grid.setHgap(8);
+        grid.setVgap(8);
+        return grid;
+    }
+
+    private static Label label(String text) {
+        Label label = new Label(text);
+        label.getStyleClass().add("field-label");
+        label.setMinWidth(Region.USE_PREF_SIZE);
+        return label;
+    }
+
+    private static Label sectionLabel(String title) {
+        Label heading = new Label(title);
+        heading.getStyleClass().add("section");
+        return heading;
+    }
+
+    private static VBox section(String title, Node content) {
+        VBox box = new VBox(8, sectionLabel(title), content);
+        box.getStyleClass().add("panel");
+        return box;
     }
 
     private static Button button(String text, Runnable action) {
         Button button = new Button(text);
+        button.setMinWidth(Region.USE_PREF_SIZE); // never cut a label to "Clo..."
         button.setOnAction(e -> action.run());
         return button;
     }

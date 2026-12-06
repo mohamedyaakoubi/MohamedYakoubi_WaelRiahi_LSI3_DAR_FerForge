@@ -2,6 +2,7 @@ package tn.fss.ferforge.projector;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import tn.fss.ferforge.ui.Tone;
 
 /**
  * The projector's footer (design F19, threat model T37): whether the screen is live, and how old
@@ -30,5 +31,10 @@ final class ProjectorStatus {
         }
         return disconnectedSince == null ? "Connecting to the server; showing " + shown
                 : "Reconnecting since " + TIME.format(disconnectedSince) + "; showing " + shown;
+    }
+
+    /** Green only while the room sees live data; anything else asks for a look. */
+    static Tone tone(boolean connected) {
+        return connected ? Tone.OK : Tone.WARN;
     }
 }

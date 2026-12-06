@@ -1,7 +1,8 @@
 package tn.fss.ferforge.judge;
 
-import atlantafx.base.theme.PrimerLight;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -11,17 +12,21 @@ import javafx.animation.Timeline;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
-import javafx.scene.control.ListView;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
-import javafx.scene.layout.GridPane;
+import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.input.KeyCombination;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import javafx.util.Duration;
@@ -35,6 +40,8 @@ import tn.fss.ferforge.common.dto.TeamView;
 import tn.fss.ferforge.common.presence.Heartbeat;
 import tn.fss.ferforge.common.rmi.RmiTimeouts;
 import tn.fss.ferforge.common.security.SerialFilters;
+import tn.fss.ferforge.ui.Look;
+import tn.fss.ferforge.ui.Tone;
 
 /**
  * The judge's window (design F5, F18). The form is built from the round's grid (F3). Pressing send
@@ -52,13 +59,19 @@ public final class JudgeApp extends Application {
     private final ComboBox<TeamView> team = new ComboBox<>();
     private final VBox formBox = new VBox(14);
     private final Label total = new Label();
-    private final Label status = new Label("Not connected");
+    private final Label status = new Label();
     private final Label countdown = new Label();
     private final Label warning = new Label();
-    private final ListView<String> evaluations = new ListView<>();
+    private final Label formTitle = new Label("Evaluation");
+    private final Label connectionChip = Look.chip("", Tone.IDLE);
+    private final Label enrollmentChip = Look.chip("", Tone.IDLE);
+    private final Label roundChip = Look.chip("", Tone.IDLE);
+    private final VBox evaluations = new VBox(2);
+    private final Label noEvaluations = new Label("No evaluation in this round yet");
     private ClientIdentity identity;
     private Outbox outbox;
     private volatile JudgeSession session;
+    private String connectedHost = "";
     private EvaluationForm form;
     private RoundView round;
 
@@ -66,7 +79,6 @@ public final class JudgeApp extends Application {
     public void start(Stage stage) throws Exception {
         SerialFilters.installJvmFilter();
         RmiTimeouts.install(); // calls end after a time limit instead of waiting on a dead connection
-        Application.setUserAgentStylesheet(new PrimerLight().getUserAgentStylesheet());
         String profile = System.getenv().getOrDefault("FERFORGE_JUDGE_PROFILE", "judge");
         Path folder = Path.of(System.getProperty("user.home"), ".ferforge");
         identity = ClientIdentity.loadOrCreate(folder.resolve(profile + ".properties"));
@@ -75,6 +87,8 @@ public final class JudgeApp extends Application {
         Button connect = new Button("Connect");
         Button enroll = new Button("Enroll");
         Button send = new Button("Sign and send");
+        send.getStyleClass().add("accent");
+        send.setTooltip(new Tooltip("Signs this evaluation, saves it on this laptop and sends it (Ctrl+Enter)"));
         code.setPromptText("one-time code from the organizer");
         connect.setOnAction(e -> connect());
         enroll.setOnAction(e -> {
@@ -89,6 +103,7 @@ public final class JudgeApp extends Application {
                 Platform.runLater(() -> {
                     status.setText(result.accepted() ? "Enrolled as " + result.judgeId() : "Refused: " + result.reason());
                     code.clear();
+                    tick();
                 });
             });
         });
@@ -104,32 +119,110 @@ public final class JudgeApp extends Application {
                 return null;
             }
         });
-        warning.setStyle("-fx-text-fill: -color-danger-fg; -fx-font-weight: bold;");
+        team.setMaxWidth(Double.MAX_VALUE);
+        team.valueProperty().addListener((obs, old, now) -> formTitle.setText(now == null ? "Evaluation" : "Evaluation of " + now.name()));
+        warning.getStyleClass().add("banner-bad");
         warning.setWrapText(true);
-        evaluations.setPrefHeight(130);
-        evaluations.setPlaceholder(new Label("No evaluation in this round yet"));
+        warning.setMaxWidth(Double.MAX_VALUE);
+        warning.managedProperty().bind(warning.textProperty().isNotEmpty());
+        warning.visibleProperty().bind(warning.textProperty().isNotEmpty());
+        countdown.getStyleClass().add("countdown");
+        total.getStyleClass().add("total");
+        status.getStyleClass().add("status-line");
+        status.setWrapText(true);
+        status.setMinHeight(Region.USE_PREF_SIZE);
+        formTitle.getStyleClass().add("page-title");
+        noEvaluations.getStyleClass().add("muted");
+        evaluations.getStyleClass().add("evaluation-list");
+        evaluations.getChildren().add(noEvaluations);
+        for (Label l : new Label[] {connectionChip, enrollmentChip, roundChip}) {
+            l.setMinWidth(Region.USE_PREF_SIZE);
+        }
 
-        GridPane top = new GridPane();
-        top.setHgap(8);
-        top.setVgap(8);
-        top.addRow(0, new Label("Server"), host, connect);
-        top.addRow(1, new Label("Enrollment code"), code, enroll);
-        top.addRow(2, new Label("Team"), team);
+        Label title = new Label("Fer forgé");
+        title.getStyleClass().add("page-title");
+        Label role = new Label("Judge");
+        role.getStyleClass().add("page-role");
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        Scene scene = new Scene(new VBox(), 1180, 760);
+        boolean dark = Look.darkAtStart();
+        HBox header = new HBox(10, title, role, spacer, Look.themeSwitch(scene, dark));
+        header.setAlignment(Pos.CENTER_LEFT);
+
+        HBox.setHgrow(host, Priority.ALWAYS);
+        HBox.setHgrow(code, Priority.ALWAYS);
+        HBox serverRow = new HBox(8, fieldLabel("Server"), host, connect);
+        HBox codeRow = new HBox(8, fieldLabel("Enrollment code"), code, enroll);
+        serverRow.setAlignment(Pos.CENTER_LEFT);
+        codeRow.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(serverRow, Priority.ALWAYS);
+        HBox.setHgrow(codeRow, Priority.ALWAYS);
+        HBox steps = new HBox(24, serverRow, codeRow);
+        Region chipSpacer = new Region();
+        HBox.setHgrow(chipSpacer, Priority.ALWAYS);
+        Label left = new Label("Time left");
+        left.getStyleClass().addAll("muted", "small");
+        HBox chips = new HBox(8, connectionChip, enrollmentChip, roundChip, chipSpacer, left, countdown);
+        chips.setAlignment(Pos.CENTER_LEFT);
+        VBox connection = new VBox(12, steps, chips);
+        connection.getStyleClass().add("panel");
+
+        Label teamLabel = new Label("Team");
+        teamLabel.getStyleClass().add("section");
+        Label listLabel = new Label("Your evaluations in this round");
+        listLabel.getStyleClass().add("section");
+        ScrollPane evaluationScroll = new ScrollPane(evaluations);
+        evaluationScroll.setFitToWidth(true);
+        evaluationScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        VBox.setVgrow(evaluationScroll, Priority.ALWAYS);
+        VBox side = new VBox(8, teamLabel, team, listLabel, evaluationScroll);
+        side.setPrefWidth(340);
+        side.setMinWidth(300);
+        side.setMaxWidth(380);
+
+        formBox.getStyleClass().add("panel");
+        Label emptyForm = new Label("Connect to the server to load this round's form.");
+        emptyForm.getStyleClass().add("muted");
+        formBox.getChildren().add(emptyForm);
         ScrollPane scroll = new ScrollPane(formBox);
         scroll.setFitToWidth(true);
         VBox.setVgrow(scroll, Priority.ALWAYS);
-        HBox bottom = new HBox(16, total, send, countdown);
-        VBox root = new VBox(12, top, scroll, bottom, warning, new Label("Your evaluations in this round"), evaluations, status);
+        Region sendSpacer = new Region();
+        HBox.setHgrow(sendSpacer, Priority.ALWAYS);
+        HBox bottom = new HBox(16, total, sendSpacer, send);
+        bottom.setAlignment(Pos.CENTER_LEFT);
+        bottom.getStyleClass().add("panel");
+        VBox main = new VBox(10, formTitle, warning, scroll, bottom);
+        main.setMaxWidth(1100);
+        HBox.setHgrow(main, Priority.ALWAYS);
+        HBox body = new HBox(16, side, main);
+        VBox.setVgrow(body, Priority.ALWAYS);
+
+        VBox root = new VBox(12, header, connection, body, status);
         root.setPadding(new Insets(16));
+        scene.setRoot(root);
+        Look.install(scene, dark);
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.ENTER, KeyCombination.CONTROL_DOWN), send::fire);
 
         repeat(Duration.seconds(1), this::tick);
         repeat(Duration.seconds(30), this::refreshRound);
         if (!outbox.problem().isEmpty()) {
             status.setText(outbox.problem());
         }
+        tick();
         stage.setTitle("Fer forgé: judge");
-        stage.setScene(new Scene(root, 760, 820));
+        stage.setMinWidth(980);
+        stage.setMinHeight(640);
+        stage.setScene(scene);
         stage.show();
+    }
+
+    private static Label fieldLabel(String text) {
+        Label label = new Label(text);
+        label.getStyleClass().add("field-label");
+        label.setMinWidth(Region.USE_PREF_SIZE);
+        return label;
     }
 
     private void connect() {
@@ -142,6 +235,7 @@ public final class JudgeApp extends Application {
                     session.close();
                 }
                 session = opened;
+                connectedHost = server;
                 showRound(view);
             });
         });
@@ -167,8 +261,6 @@ public final class JudgeApp extends Application {
         if (view.grid() != null && (form == null || !form.grid().equals(view.grid()))) {
             buildForm(view.grid());
         }
-        status.setText((view.roundId().isEmpty() ? "No round open yet" : "Round " + view.roundId() + (view.open() ? " is open" : " is closed"))
-                + identity.id().map(id -> ", you are " + id).orElse(", enroll with your code"));
         showOutbox();
     }
 
@@ -177,7 +269,15 @@ public final class JudgeApp extends Application {
             return;
         }
         Map<String, String> names = round.teams().stream().collect(Collectors.toMap(TeamView::id, TeamView::name));
-        evaluations.getItems().setAll(JudgeStatus.lines(outbox.entries(), round.roundId(), names));
+        List<Label> lines = new ArrayList<>();
+        for (JudgeStatus.Row row : JudgeStatus.rows(outbox.entries(), round.roundId(), names)) {
+            Label line = new Label(row.text());
+            line.setWrapText(true);
+            line.setMinHeight(Region.USE_PREF_SIZE);
+            line.getStyleClass().addAll("evaluation-cell", row.tone().styleClass());
+            lines.add(line);
+        }
+        evaluations.getChildren().setAll(lines.isEmpty() ? List.of(noEvaluations) : lines);
         TeamView selected = team.getValue();
         team.getItems().setAll(round.teams()); // redraws each team's mark
         team.setValue(selected);
@@ -239,10 +339,18 @@ public final class JudgeApp extends Application {
         JudgeSession s = session;
         long left = s == null ? 0 : s.client.remainingMillis();
         boolean open = round != null && round.open() && left > 0;
-        countdown.setText(round == null || round.roundId().isEmpty() ? ""
-                : open ? "Time left: " + JudgeStatus.minutesAndSeconds(left) : "Round closed");
+        boolean hasRound = round != null && !round.roundId().isEmpty();
+        countdown.setText(JudgeStatus.countdown(hasRound, open, left));
+        Look.setTone(countdown, JudgeStatus.countdownTone(open, left));
         warning.setText(round == null ? "" : JudgeStatus.warning(outbox.entries(), round.roundId(), open, left,
                 s == null ? "" : s.delivery.problem()));
+        chip(connectionChip, JudgeStatus.connectionChip(s != null, connectedHost));
+        chip(enrollmentChip, JudgeStatus.enrollmentChip(identity.id()));
+        chip(roundChip, JudgeStatus.roundChip(s != null && round != null, round == null ? "" : round.roundId(), open));
+    }
+
+    private static void chip(Label label, JudgeStatus.Chip chip) {
+        Look.setChip(label, chip.text(), chip.tone());
     }
 
     private static void repeat(Duration every, Runnable action) {

@@ -1,6 +1,5 @@
 package tn.fss.ferforge.projector;
 
-import atlantafx.base.theme.PrimerLight;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -9,14 +8,19 @@ import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import tn.fss.ferforge.common.security.SerialFilters;
+import tn.fss.ferforge.ui.Look;
+import tn.fss.ferforge.ui.Tone;
 import tn.fss.ferforge.messaging.BrokerUrls;
 import tn.fss.ferforge.messaging.EventSubscriber;
 import tn.fss.ferforge.messaging.RankingEvent;
@@ -36,7 +40,8 @@ public final class ProjectorApp extends Application {
     private final RankingBoard board = new RankingBoard();
     private final TableView<Line> table = new TableView<>();
     private final Label header = new Label("Fer forgé: live ranking");
-    private final Label footer = new Label();
+    private final Label round = new Label();
+    private final Label footer = Look.chip("Connecting to the server", Tone.WARN);
     private volatile EventSubscriber subscriber;
     private boolean connected;
     private LocalTime lastUpdate;
@@ -45,21 +50,36 @@ public final class ProjectorApp extends Application {
     @Override
     public void start(Stage stage) {
         SerialFilters.installJvmFilter();
-        Application.setUserAgentStylesheet(new PrimerLight().getUserAgentStylesheet());
         String broker = System.getenv().getOrDefault("FERFORGE_BROKER",
                 BrokerUrls.reconnecting(System.getenv().getOrDefault("FERFORGE_HOST", "localhost"), BrokerUrls.PORT));
 
-        header.setStyle("-fx-font-size: 30px; -fx-font-weight: bold;");
-        table.getColumns().add(column("#", Line::rank, 70));
-        table.getColumns().add(column("Team", Line::team, 420));
-        table.getColumns().add(column("Average", Line::average, 220));
-        table.getColumns().add(column("Evaluations", Line::evaluations, 180));
+        header.getStyleClass().add("projector-title");
+        round.getStyleClass().add("projector-round");
+        table.getColumns().add(column("#", Line::rank, 90, "projector-rank"));
+        table.getColumns().add(column("Team", Line::team, 560, null));
+        table.getColumns().add(column("Average", Line::average, 260, "num"));
+        table.getColumns().add(column("Evaluations", Line::evaluations, 200, "num"));
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        table.setStyle("-fx-font-size: 24px;");
+        table.getStyleClass().add("projector-table");
         table.setPlaceholder(new Label("No round yet"));
+        table.setFocusTraversable(false);
         VBox.setVgrow(table, Priority.ALWAYS);
-        VBox root = new VBox(16, header, table, footer);
-        root.setPadding(new Insets(24));
+        footer.getStyleClass().add("projector-foot");
+        footer.setMinWidth(Region.USE_PREF_SIZE); // the live state is never cut
+        Label rule = new Label("Public data only: names, averages, counts.");
+        rule.getStyleClass().add("projector-note");
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        Region titleGap = new Region();
+        HBox.setHgrow(titleGap, Priority.ALWAYS);
+        HBox top = new HBox(16, header, titleGap, round);
+        top.setAlignment(Pos.BASELINE_LEFT);
+        HBox bottom = new HBox(16, footer, gap, rule);
+        bottom.setAlignment(Pos.CENTER_LEFT);
+        VBox root = new VBox(18, top, table, bottom);
+        root.setPadding(new Insets(28, 36, 24, 36));
+        Scene scene = new Scene(root, 1280, 720);
+        Look.install(scene, false); // light only: projectors wash dark themes out
         redraw();
 
         // connecting can wait for the broker, so it never runs on the screen thread
@@ -68,7 +88,7 @@ public final class ProjectorApp extends Application {
         connect.start();
 
         stage.setTitle("Fer forgé: projector");
-        stage.setScene(new Scene(root, 1000, 650));
+        stage.setScene(scene);
         stage.show();
     }
 
@@ -105,12 +125,16 @@ public final class ProjectorApp extends Application {
                 redraw();
             });
         } catch (Exception e) {
-            Platform.runLater(() -> footer.setText("Cannot reach the broker: " + e.getMessage()));
+            Platform.runLater(() -> Look.setChip(footer, "Cannot reach the broker: " + e.getMessage(), Tone.BAD));
         }
     }
 
-    private static TableColumn<Line, String> column(String title, java.util.function.Function<Line, String> value, double width) {
+    private static TableColumn<Line, String> column(String title, java.util.function.Function<Line, String> value, double width,
+            String styleClass) {
         TableColumn<Line, String> column = new TableColumn<>(title);
+        if (styleClass != null) {
+            column.getStyleClass().add(styleClass);
+        }
         column.setCellValueFactory(cell -> new SimpleStringProperty(value.apply(cell.getValue())));
         column.setPrefWidth(width);
         column.setSortable(false);
@@ -128,10 +152,22 @@ public final class ProjectorApp extends Application {
         return lines;
     }
 
+    /** Above this many teams the rows get smaller, so the whole ranking stays on the screen. */
+    static boolean isDense(int teams) {
+        return teams > 10;
+    }
+
     private void redraw() {
-        table.getItems().setAll(lines(board.rows(), board.maxTenths()));
-        header.setText(board.roundId().isEmpty() ? "Fer forgé: live ranking" : "Fer forgé: live ranking, round " + board.roundId());
-        footer.setText(ProjectorStatus.footer(connected, board.lastSeq(), lastUpdate, disconnectedSince));
+        List<Line> shown = lines(board.rows(), board.maxTenths());
+        table.getItems().setAll(shown);
+        table.getStyleClass().remove("dense");
+        if (isDense(shown.size())) {
+            table.getStyleClass().add("dense");
+        }
+        header.setText("Fer forgé: live ranking");
+        round.setText(board.roundId().isEmpty() ? "" : "Round " + board.roundId());
+        Look.setChip(footer, ProjectorStatus.footer(connected, board.lastSeq(), lastUpdate, disconnectedSince),
+                ProjectorStatus.tone(connected));
     }
 
     @Override

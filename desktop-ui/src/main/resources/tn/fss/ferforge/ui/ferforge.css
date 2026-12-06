@@ -1,0 +1,340 @@
+/*
+ * The look of the judge app, the organizer console and the projector, on top of AtlantaFX Primer.
+ * One place for colours: the tokens below replace the theme's own (its page is pure white and its
+ * greys lean blue). Every text and background pair is measured by ContrastTest, which reads this
+ * file, so a changed colour that falls under 4.5:1 fails the build.
+ * Light is the default. Dark is a comfort setting: off-white text (about 12:1, not 14:1), one soft
+ * blue, no saturated block.
+ */
+
+.root {
+    -fx-font-size: 14px;
+
+    -color-bg-default: #f5f4f0;
+    -color-bg-overlay: #fbfaf8;
+    -color-bg-subtle: #ebe9e2;
+    -color-bg-inset: #fbfaf8;
+
+    -color-fg-default: #23272c;
+    -color-fg-muted: #4f565e;
+    -color-fg-subtle: #5a6169;
+    -color-fg-emphasis: #ffffff;
+
+    -color-border-default: #c4c0b3;
+    -color-border-muted: #d6d2c6;
+    -color-border-subtle: #e2dfd5;
+
+    -color-base-0: #f5f4f0;
+    -color-base-1: #e3e0d7;
+    -color-base-2: #cdc9bd;
+    -color-base-3: #b3aea0;
+
+    -color-accent-fg: #0b4f9c;
+    -color-accent-emphasis: #0b5cad;
+    -color-accent-muted: rgba(11, 92, 173, 0.35);
+    -color-accent-subtle: #e0eaf5;
+
+    -color-danger-fg: #a3211b;
+    -color-danger-emphasis: #b3261e;
+    -color-danger-muted: rgba(163, 33, 27, 0.35);
+    -color-danger-subtle: #f6e2df;
+
+    -color-warning-fg: #78490a;
+    -color-warning-emphasis: #9a6700;
+    -color-warning-muted: rgba(120, 73, 10, 0.35);
+    -color-warning-subtle: #f6ebcf;
+
+    -color-success-fg: #1c6a3a;
+    -color-success-emphasis: #1c6a3a;
+    -color-success-muted: rgba(28, 106, 58, 0.35);
+    -color-success-subtle: #dcefe2;
+
+    -fx-background-color: -color-bg-default;
+}
+
+.root.dark {
+    -color-bg-default: #1d2025;
+    -color-bg-overlay: #252930;
+    -color-bg-subtle: #2c3138;
+    -color-bg-inset: #181b20;
+
+    -color-fg-default: #d3d7dc;
+    -color-fg-muted: #a6adb6;
+    -color-fg-subtle: #959da7;
+    -color-fg-emphasis: #ffffff;
+
+    -color-border-default: #404650;
+    -color-border-muted: #353a43;
+    -color-border-subtle: #2e333b;
+
+    -color-accent-fg: #8db6e6;
+    -color-accent-emphasis: #3b74b3;
+    -color-accent-muted: rgba(141, 182, 230, 0.35);
+    -color-accent-subtle: #25364a;
+
+    -color-danger-fg: #f0a39d;
+    -color-danger-emphasis: #b4413a;
+    -color-danger-muted: rgba(240, 163, 157, 0.35);
+    -color-danger-subtle: #3b2629;
+
+    -color-warning-fg: #e0b968;
+    -color-warning-emphasis: #8a6a1f;
+    -color-warning-muted: rgba(224, 185, 104, 0.35);
+    -color-warning-subtle: #383020;
+
+    -color-success-fg: #8cc79c;
+    -color-success-emphasis: #2f6b45;
+    -color-success-muted: rgba(140, 199, 156, 0.35);
+    -color-success-subtle: #1f3327;
+}
+
+/* Text: headings a little stronger than body, small print never fainter than the muted colour. */
+.page-title {
+    -fx-font-size: 20px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -color-fg-default;
+}
+
+.page-role {
+    -fx-font-size: 20px;
+    -fx-text-fill: -color-fg-muted;
+}
+
+.section {
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -color-fg-muted;
+}
+
+.muted {
+    -fx-text-fill: -color-fg-muted;
+}
+
+.small {
+    -fx-font-size: 12px;
+}
+
+.field-label {
+    -fx-text-fill: -color-fg-muted;
+    -fx-font-size: 13px;
+}
+
+.text-field, .text-area, .combo-box-base, .spinner {
+    -fx-prompt-text-fill: -color-fg-subtle;
+}
+
+/* The theme switch when on: a tint of the accent, not a bright block. */
+.root .toggle-button:selected {
+    -fx-background-color: -color-accent-subtle;
+    -fx-border-color: -color-accent-muted;
+    -fx-text-fill: -color-accent-fg;
+}
+
+/* Panels: a flat box with a thin border, no shadow. */
+.panel {
+    -fx-background-color: -color-bg-overlay;
+    -fx-border-color: -color-border-default;
+    -fx-border-width: 1;
+    -fx-padding: 14;
+}
+
+.panel-tight {
+    -fx-padding: 8;
+}
+
+.criterion {
+    -fx-border-color: transparent transparent -color-border-muted transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 0 0 12 0;
+}
+
+.criterion-title {
+    -fx-font-size: 15px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -color-fg-default;
+}
+
+.original {
+    -fx-font-size: 12px;
+    -fx-text-fill: -color-fg-muted;
+}
+
+.hint {
+    -fx-font-size: 12px;
+    -fx-text-fill: -color-fg-muted;
+}
+
+.advice {
+    -fx-background-color: -color-accent-subtle;
+    -fx-border-color: -color-accent-muted;
+    -fx-border-width: 1;
+    -fx-padding: 6 10;
+    -fx-text-fill: -color-fg-default;
+}
+
+/* Chips: a short status on a tinted box. The text carries the meaning. */
+.chip {
+    -fx-padding: 3 10;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-background-radius: 3;
+    -fx-border-radius: 3;
+    -fx-border-width: 1;
+}
+
+.chip.tone-idle {
+    -fx-background-color: -color-bg-subtle;
+    -fx-border-color: -color-border-default;
+    -fx-text-fill: -color-fg-muted;
+}
+
+.chip.tone-info {
+    -fx-background-color: -color-accent-subtle;
+    -fx-border-color: -color-accent-muted;
+    -fx-text-fill: -color-accent-fg;
+}
+
+.chip.tone-ok {
+    -fx-background-color: -color-success-subtle;
+    -fx-border-color: -color-success-muted;
+    -fx-text-fill: -color-success-fg;
+}
+
+.chip.tone-warn {
+    -fx-background-color: -color-warning-subtle;
+    -fx-border-color: -color-warning-muted;
+    -fx-text-fill: -color-warning-fg;
+}
+
+.chip.tone-bad {
+    -fx-background-color: -color-danger-subtle;
+    -fx-border-color: -color-danger-muted;
+    -fx-text-fill: -color-danger-fg;
+}
+
+/* The same tones as plain text, for list lines and table cells. */
+.tone-idle { -fx-text-fill: -color-fg-muted; }
+.tone-info { -fx-text-fill: -color-accent-fg; }
+.tone-ok { -fx-text-fill: -color-success-fg; }
+.tone-warn { -fx-text-fill: -color-warning-fg; }
+.tone-bad { -fx-text-fill: -color-danger-fg; }
+
+/* A warning that must be seen: tinted box with a full border, not a stripe. */
+.banner-bad {
+    -fx-background-color: -color-danger-subtle;
+    -fx-border-color: -color-danger-muted;
+    -fx-border-width: 1;
+    -fx-padding: 10 14;
+    -fx-text-fill: -color-danger-fg;
+    -fx-font-weight: bold;
+}
+
+.banner-note {
+    -fx-background-color: -color-bg-subtle;
+    -fx-border-color: -color-border-default;
+    -fx-border-width: 1;
+    -fx-padding: 8 14;
+    -fx-text-fill: -color-fg-default;
+}
+
+.countdown {
+    -fx-font-size: 30px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -color-fg-default;
+}
+
+.countdown.tone-bad {
+    -fx-text-fill: -color-danger-fg;
+}
+
+.total {
+    -fx-font-size: 18px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -color-fg-default;
+}
+
+.status-line {
+    -fx-text-fill: -color-fg-muted;
+    -fx-font-size: 13px;
+}
+
+/* Lists and tables: quiet rows, a clear header. */
+.evaluation-list {
+    -fx-background-color: -color-bg-overlay;
+    -fx-padding: 4;
+}
+
+.evaluation-cell {
+    -fx-padding: 8 10;
+    -fx-border-color: transparent transparent -color-border-subtle transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.table-view .column-header .label {
+    -fx-font-weight: bold;
+}
+
+.table-view .table-cell {
+    -fx-padding: 4 8;
+}
+
+/* The projector: large type for a room, light theme only. */
+.projector-title {
+    -fx-font-size: 44px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -color-fg-default;
+}
+
+.projector-round {
+    -fx-font-size: 28px;
+    -fx-text-fill: -color-fg-muted;
+}
+
+.projector-table {
+    -fx-font-size: 30px;
+    -fx-fixed-cell-size: 64;
+}
+
+.projector-table .column-header,
+.projector-table .column-header .label {
+    -fx-font-size: 22px;
+}
+
+.projector-table .table-column.num .label {
+    -fx-alignment: center-right;
+}
+
+/* More than ten teams: smaller rows so the whole ranking still fits the screen. */
+.projector-table.dense {
+    -fx-font-size: 24px;
+    -fx-fixed-cell-size: 46;
+}
+
+.projector-table .table-cell {
+    -fx-padding: 0 14;
+    -fx-alignment: center-left;
+}
+
+.projector-table .table-column.projector-rank {
+    -fx-font-weight: bold;
+    -fx-alignment: center-left;
+}
+
+.projector-table .table-column.num {
+    -fx-alignment: center-right;
+}
+
+.projector-note {
+    -fx-font-size: 20px;
+    -fx-text-fill: -color-fg-muted;
+}
+
+.projector-foot {
+    -fx-font-size: 24px;
+    -fx-text-fill: -color-fg-muted;
+}
+
+.projector-foot.chip {
+    -fx-font-size: 24px;
+    -fx-padding: 6 16;
+}

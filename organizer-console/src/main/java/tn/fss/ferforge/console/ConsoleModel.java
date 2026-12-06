@@ -12,6 +12,7 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 import tn.fss.ferforge.common.dto.CommandResult;
 import tn.fss.ferforge.messaging.PresenceEvent;
+import tn.fss.ferforge.ui.Tone;
 
 /**
  * What the organizer's console shows (design F7, F17): one line per judge with presence and
@@ -105,5 +106,18 @@ final class ConsoleModel {
             return "Live";
         }
         return disconnectedSince == null ? "Connecting to the server" : "Reconnecting since " + TIME.format(disconnectedSince);
+    }
+
+    /** The colour of a judge's presence text: here is good, away needs a look, never seen is quiet. */
+    static Tone presenceTone(String presence) {
+        if (presence.equals("here")) {
+            return Tone.OK;
+        }
+        return presence.startsWith("away") ? Tone.WARN : Tone.IDLE;
+    }
+
+    /** The colour of the "live" text: only a live screen is green. */
+    static Tone connectionTone(String shown) {
+        return shown.equals("Live") ? Tone.OK : Tone.WARN;
     }
 }
