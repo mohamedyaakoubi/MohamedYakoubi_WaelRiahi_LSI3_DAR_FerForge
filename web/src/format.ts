@@ -11,6 +11,7 @@ export function durationText(ms: number): string {
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
+  if (h >= 24) return `${Math.floor(h / 24)} d ${two(h % 24)}:${two(m)}`; // a round of days: "6 d 23:59"
   return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
 }
 

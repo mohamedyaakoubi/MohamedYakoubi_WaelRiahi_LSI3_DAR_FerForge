@@ -112,8 +112,7 @@ final class JudgeStatus {
     }
 
     static String minutesAndSeconds(long millis) {
-        long seconds = Math.max(0, millis) / 1000;
-        return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
+        return tn.fss.ferforge.ui.Durations.left(Math.max(0, millis) / 1000); // a round of days reads "6 d 23:59"
     }
 
     private static String tries(int tries) {
