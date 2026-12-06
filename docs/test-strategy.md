@@ -63,6 +63,9 @@ Mutants that survive on purpose, because no test can see them:
 | `OffsiteCopy.report`, `AnchorWorker.report`: the log line and its "changed?" test | They only write the state to the server's log; the state itself (`state()`) is checked by the tests. |
 | `AuditCli.indexOfProblems`: `i >= 0` made `i > 0` | The report always starts with its title, so the problems line is never at position 0. |
 | `RestoreCli.main`, `AnchorTopicCli.main` | Thin command-line entries that end the JVM; their work is in `Restore` and `AnchorTopicCli.topicCreation`, which have tests, and both were run for real (the performed restore, the live topic). |
+| `BrokerSetup.authentication`: the calls naming the anonymous user and group removed | ActiveMQ's own defaults are the same names; the calls keep the names the access rules use visible and safe from a changed default. |
+| `BrokerSetup.authorization`: write and admin rights on the advisory topics removed | ActiveMQ's documentation gives every client these rights on its advisory topics; our tests' clients happen not to use them, but other client paths (temporary destinations, a reconnecting failover client) may. Readers still cannot write to the event topics (`BrokerSetupTest`). |
+| `CommentChecks`: four boundary changes (the memory of 2,000 answers, the 64-character id limits, the mark equal to the maximum) | From slice S8, not changed by the security pass; listed for the next pass on that class. |
 | `JdbcOffsiteStore` (only when run as root) | PostgreSQL refuses to run as root, so its tests skip in a root container; in CI, which is not root, they run and kill these mutants. |
 | `BridgeClient.readLine`: `count < 0` made `count <= 0` | Equivalent: a read into a buffer that is not empty never returns 0. |
 | `Bridge.call`, `LineServer.accept` (bridge): `setDaemon(true)` removed | It only lets the JVM end while a call or a connection thread still runs; no test can end the JVM. |

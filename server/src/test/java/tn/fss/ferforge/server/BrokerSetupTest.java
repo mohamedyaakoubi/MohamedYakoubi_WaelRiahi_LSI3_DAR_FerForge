@@ -49,9 +49,12 @@ class BrokerSetupTest {
 
     @Test
     void eachStartMakesANewLongRandomPassword() {
-        String other = BrokerSetup.newPassword();
-        assertNotEquals(PASSWORD, other);
-        assertTrue(PASSWORD.length() >= 43, "at least 256 random bits in base64");
+        String first = BrokerSetup.newPassword();
+        String second = BrokerSetup.newPassword();
+        assertNotEquals(first, second);
+        byte[] bits = java.util.Base64.getUrlDecoder().decode(first);
+        assertEquals(32, bits.length, "256 random bits");
+        assertFalse(java.util.Arrays.equals(new byte[32], bits), "not left empty");
     }
 
     private static BrokerService started() throws Exception {
