@@ -63,4 +63,23 @@ class ServerConfigTest {
                     () -> ServerConfig.fromEnvironment(Map.of("FERFORGE_ORGANIZER_CODE", CODE, "FERFORGE_PRESENCE_BIND", wrong))).getMessage(), wrong);
         }
     }
+
+    @Test
+    void theOffSiteCopyIsOffUnlessAnAddressIsGivenAndItsEventIsTheDataFolder() {
+        assertTrue(ServerConfig.fromEnvironment(Map.of("FERFORGE_ORGANIZER_CODE", CODE)).offsite().isEmpty());
+        ServerConfig on = ServerConfig.fromEnvironment(Map.of("FERFORGE_ORGANIZER_CODE", CODE, "FERFORGE_DATA", "/data/s5-demo",
+                "FERFORGE_OFFSITE_URL", "postgresql://u:pw-canary-77@h.example.org/d"));
+        assertEquals("s5-demo", on.offsite().orElseThrow().event());
+        ServerConfig named = ServerConfig.fromEnvironment(Map.of("FERFORGE_ORGANIZER_CODE", CODE,
+                "FERFORGE_OFFSITE_URL", "postgresql://u:p@h.example.org/d", "FERFORGE_OFFSITE_EVENT", "other-event"));
+        assertEquals("other-event", named.offsite().orElseThrow().event());
+        assertFalse(on.toString().contains("pw-canary-77"), "the settings never print the password");
+    }
+
+    @Test
+    void aWrongOffSiteAddressStopsTheStart() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ServerConfig.fromEnvironment(Map.of(
+                "FERFORGE_ORGANIZER_CODE", CODE, "FERFORGE_OFFSITE_URL", "http://u:pw-canary-77@h/d")));
+        assertFalse(e.getMessage().contains("pw-canary-77"));
+    }
 }

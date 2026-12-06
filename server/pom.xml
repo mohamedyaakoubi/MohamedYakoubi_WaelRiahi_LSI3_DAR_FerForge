@@ -34,6 +34,17 @@
             <artifactId>slf4j-simple</artifactId>
         </dependency>
         <dependency>
+            <!-- The off-site copy to Neon (slice S5). -->
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+        </dependency>
+        <dependency>
+            <!-- A real PostgreSQL for the copy and restore tests, without Docker. -->
+            <groupId>io.zonky.test</groupId>
+            <artifactId>embedded-postgres</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>

@@ -60,15 +60,8 @@ public final class FeedbackStore implements AutoCloseable {
         if (broken) {
             throw new IllegalStateException("an earlier write of feedback failed; restart the server");
         }
-        Map<String, Object> line = new LinkedHashMap<>();
-        line.put("scoreId", scoreId);
-        line.put("hash", ScorePayload.feedbackHash(words));
-        line.put("comments", words.comments());
-        line.put("works", words.works());
-        line.put("improve", words.improve());
-        line.put("bonus", words.bonus());
         try {
-            channel.write(ByteBuffer.wrap((CanonicalJson.write(line) + "\n").getBytes(StandardCharsets.UTF_8)));
+            channel.write(ByteBuffer.wrap((line(scoreId, words) + "\n").getBytes(StandardCharsets.UTF_8)));
             channel.force(true);
         } catch (IOException e) {
             broken = true;
@@ -79,6 +72,23 @@ public final class FeedbackStore implements AutoCloseable {
 
     public synchronized Optional<Feedback> get(String scoreId) {
         return Optional.ofNullable(byScore.get(scoreId));
+    }
+
+    /** The exact line of a score's words, as written to the file (for the off-site copy). */
+    public synchronized Optional<String> lineOf(String scoreId) {
+        return get(scoreId).map(words -> line(scoreId, words));
+    }
+
+    /** One line of the file: the score id, the fingerprint the judge signed, and the words. */
+    public static String line(String scoreId, Feedback words) {
+        Map<String, Object> line = new LinkedHashMap<>();
+        line.put("scoreId", scoreId);
+        line.put("hash", ScorePayload.feedbackHash(words));
+        line.put("comments", words.comments());
+        line.put("works", words.works());
+        line.put("improve", words.improve());
+        line.put("bonus", words.bonus());
+        return CanonicalJson.write(line);
     }
 
     @Override

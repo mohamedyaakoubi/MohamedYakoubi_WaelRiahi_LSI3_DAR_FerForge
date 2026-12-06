@@ -40,6 +40,9 @@
         <surefire-plugin.version>3.6.1</surefire-plugin.version>
         <enforcer-plugin.version>3.7.0</enforcer-plugin.version>
         <shade-plugin.version>3.6.2</shade-plugin.version>
+        <!-- pgJDBC 42.7.15 is a security release (jdbc.postgresql.org, read 2026-12-06). -->
+        <postgresql.version>42.7.15</postgresql.version>
+        <embedded-postgres.version>2.2.3</embedded-postgres.version>
         <pitest.version>1.30.2</pitest.version>
         <pitest-junit5.version>1.2.3</pitest-junit5.version>
 
@@ -75,6 +78,16 @@
                 <groupId>org.slf4j</groupId>
                 <artifactId>slf4j-simple</artifactId>
                 <version>${slf4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.postgresql</groupId>
+                <artifactId>postgresql</artifactId>
+                <version>${postgresql.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.zonky.test</groupId>
+                <artifactId>embedded-postgres</artifactId>
+                <version>${embedded-postgres.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.openjfx</groupId>
