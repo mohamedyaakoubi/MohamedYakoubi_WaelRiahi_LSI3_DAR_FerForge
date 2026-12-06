@@ -39,7 +39,8 @@ import tn.fss.ferforge.messaging.Topics;
  * app (F7). The enrollment code comes from the environment and is never printed.
  *
  * <p>Environment: {@code FERFORGE_HOST} (server address, default localhost),
- * {@code FERFORGE_ENROLL_CODE} (required), {@code FERFORGE_SCORES} (at most this many evaluations,
+ * {@code FERFORGE_ENROLL_CODE} or {@code FERFORGE_ENROLL_CODE_FILE} (one of them is required; containers
+ * use the file, see {@link EnrollCode}), {@code FERFORGE_SCORES} (at most this many evaluations,
  * default every team), {@code FERFORGE_PAUSE_MS} (pause between evaluations, default 250),
  * {@code FERFORGE_SEED} (random seed, written in the results so a run can be replayed),
  * {@code FERFORGE_RESULT} (results file, default judge-bot-result.txt), {@code FERFORGE_OUTBOX_DIR}
@@ -68,10 +69,13 @@ public final class JudgeBot {
         RmiTimeouts.install(); // calls end after a time limit instead of waiting on a dead connection
         Map<String, String> env = System.getenv();
         String host = env.getOrDefault("FERFORGE_HOST", "localhost");
-        String code = env.getOrDefault("FERFORGE_ENROLL_CODE", "").trim();
-        if (code.isEmpty()) {
-            System.err.println("Set FERFORGE_ENROLL_CODE to a judge's one-time enrollment code.");
+        String code;
+        try {
+            code = EnrollCode.from(env);
+        } catch (EnrollCode.Missing missing) {
+            System.err.println(missing.getMessage());
             System.exit(2);
+            return;
         }
         int most = Integer.parseInt(env.getOrDefault("FERFORGE_SCORES", String.valueOf(Integer.MAX_VALUE)));
         long pauseMillis = Long.parseLong(env.getOrDefault("FERFORGE_PAUSE_MS", "250"));

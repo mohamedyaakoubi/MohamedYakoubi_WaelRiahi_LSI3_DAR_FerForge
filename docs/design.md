@@ -162,7 +162,7 @@ Each requirement of the slice has a test that failed before and passes after; th
 
 ### 8.4 Machines
 
-The cloud machine, two team laptops on the private network, a disposable clean Windows machine for the install test, containers running judge bots, and a phone browser.
+The cloud machine, two team laptops on the private network, a disposable clean Windows machine for the install test, containers running judge bots, and a phone browser. What each machine runs, what is measured and the pass criteria: [multi-machine-test-plan.md](multi-machine-test-plan.md).
 
 ## 9. Security
 

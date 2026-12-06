@@ -25,7 +25,7 @@ Mini project of the course *Développement d'applications réparties* (LSI 3, Fa
 | TCP sockets | Link between the score server and the CORBA bridge |
 | CORBA | Java to Python calls for the fairness analysis |
 
-Details: [docs/design.md](docs/design.md) · decisions: [docs/adr/](docs/adr/) · security: [docs/threat-model.md](docs/threat-model.md) · tests: [docs/test-strategy.md](docs/test-strategy.md)
+Details: [docs/design.md](docs/design.md) · decisions: [docs/adr/](docs/adr/) · security: [docs/threat-model.md](docs/threat-model.md) · tests: [docs/test-strategy.md](docs/test-strategy.md), [docs/multi-machine-test-plan.md](docs/multi-machine-test-plan.md)
 
 ## Build and test
 
@@ -97,7 +97,39 @@ The folder `grids` holds grading grids (the course's peer-review grid, with the 
 
    With `FERFORGE_OUTBOX_DIR` set to a folder, the bot sends through the judge app's outbox instead, and writes when each evaluation was made, when the server answered and how many tries it took: run it while the server restarts to see the outbox at work. In both modes the bot sends a heartbeat every 2 seconds from enrollment to the end, like the judge app; `FERFORGE_STAY_S` keeps it going that many seconds after the evaluations, to watch it on the console.
 
+   The bot also reads its code from a file named by `FERFORGE_ENROLL_CODE_FILE`, which is how containers get it (a variable shows in `docker inspect`).
+
 To use another computer, set `FERFORGE_HOST` to the server's address before starting the organizer tool, the console, the judge app, the projector or the bot.
+
+### Windows app folders (no Java needed on the PC)
+
+The judge app, the organizer console and the projector can be handed out as Windows app folders. Each folder holds its `.exe` launcher and its own Java runtime, made by `jlink` with only the modules the apps use, so the PC needs no Java. They are app folders in zip files, not `.msi` installers: an `.msi` needs the WiX tools, and a zip needs nothing to open. Each zip is about 45 MB.
+
+To build them, on Windows, with JDK 25, Docker (the Maven build runs in a container, like CI) and Python 3:
+
+```
+pwsh -File packaging\windows\build-apps.ps1 -Jdk "C:\path\to\jdk-25"
+```
+
+The script builds the modules with the Windows JavaFX jars, makes one runtime, runs `jpackage` for each app, and writes everything to `out\installers`: the app folders in `apps`, one zip per app, `SHA256SUMS.txt` and `clean-pc.wsb`. Before any zip is made, `packaging\windows\check_package.py` checks every file: no codes file, key, `.env`, `.git` or `.ferforge` folder, no test classes, nothing shaped like a one-time code, and each launcher passes exactly the deserialization filter of `pom.xml` (threat model T96 to T99). Its tests: `python -m unittest discover -s packaging/windows -p "test_*.py"`.
+
+For a classmate: unzip, then double-click `FerForgeJudge.exe`. The app is not signed with a paid certificate, so Windows SmartScreen may warn on the first start ("More info", then "Run anyway"). Check the zip first: `Get-FileHash FerForgeJudge.zip -Algorithm SHA256` must equal its line in `SHA256SUMS.txt`. Each folder carries a `README-FIRST.txt` with these steps.
+
+**Clean-PC test.** With Windows Sandbox turned on (Windows Pro, Enterprise or Education; "Turn Windows features on or off", "Windows Sandbox", needs administrator rights once), open `out\installers\clean-pc.wsb`. The sandbox is a fresh Windows with no Java; it sees only the app folders, read-only, and starts the judge app. Closing it deletes everything in it.
+
+### Judge bots in containers
+
+Each bot container is one more judge machine: its own address, its own one-time code, its own signed evaluations and heartbeats.
+
+```
+./mvnw -pl judge-bot -am package
+docker build -f deploy/judge-bot.Dockerfile -t ferforge-judge-bot .
+python deploy/bots/run_bots.py --server SERVER-ADDRESS --codes codes.csv --bots 10
+```
+
+The codes file is the one the organizer tool writes. The runner never prints a code: each one goes to its container as a read-only file, deleted at the end, and the runner then searches every bot's output for every code. It has no default server address, refuses more bots than codes or more than 30 (`--max` raises it), and warns above 10 bots on one PC, because they share one address and the server takes at most 5 heartbeats a second from one address. Its tests: `python -m unittest discover -s deploy/bots -p "test_*.py"`.
+
+To try it with no other machine, `python deploy/bots/local_run.py --bots 10` starts a server container, the organizer tool in a container and the bots on a private Docker network, prints the organizer's status and progress, and removes everything at the end. The plan for the run across real machines is in [docs/multi-machine-test-plan.md](docs/multi-machine-test-plan.md).
 
 ### The public page, on one computer
 
