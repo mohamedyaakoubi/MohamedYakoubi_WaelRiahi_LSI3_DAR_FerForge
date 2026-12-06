@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tn.fss.ferforge.common.crypto.ClientIdentity;
 import tn.fss.ferforge.common.dto.Feedback;
+import tn.fss.ferforge.common.dto.Receipt;
 import tn.fss.ferforge.common.dto.SignedScore;
 import tn.fss.ferforge.common.rmi.ScoreService;
 
@@ -125,6 +126,23 @@ class DeliveryTest {
         assertEquals("round closed", outbox.latest("R1", "team-a").orElseThrow().reason());
         assertEquals(Outbox.State.REFUSED, state(second));
         assertEquals(2, server.submitted.size());
+    }
+
+    @Test
+    void aWaitAnswerKeepsTheEvaluationWaitingAndItLeavesLater() throws Exception {
+        SignedScore first = add("team-a");
+        SignedScore second = add("team-b");
+        server.refusal = Receipt.BUSY;
+        assertEquals(1_000, delivery.sendWaiting(), "the next pass comes later, as after a failure");
+        assertEquals(Outbox.State.WAITING, state(first));
+        assertEquals(Outbox.State.WAITING, state(second));
+        assertEquals(1, server.submitted.size(), "the pass stops at the first wait answer");
+        assertEquals("the server asks to wait: too many calls", delivery.problem());
+        assertEquals(0, lookups.get(), "the service answered, so it is not looked up again");
+        server.refusal = null;
+        assertEquals(0, delivery.sendWaiting());
+        assertEquals(Outbox.State.RECEIVED, state(first));
+        assertEquals(Outbox.State.RECEIVED, state(second));
     }
 
     @Test

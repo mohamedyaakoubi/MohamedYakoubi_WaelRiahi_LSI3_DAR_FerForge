@@ -23,6 +23,11 @@ final class FakeClock implements Clock {
         wall.addAndGet(seconds * 1000L);
     }
 
+    void advanceNanos(long nanos) {
+        monotonic.addAndGet(nanos);
+        wall.addAndGet(nanos / 1_000_000L);
+    }
+
     /** Someone changes the system date: only the wall clock moves. */
     void changeSystemDateByHours(long hours) {
         wall.addAndGet(hours * 3_600_000L);

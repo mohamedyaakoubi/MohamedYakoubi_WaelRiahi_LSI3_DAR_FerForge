@@ -20,8 +20,22 @@ public final class EventPublisher implements AutoCloseable {
     private final Map<String, MessageProducer> producers = new HashMap<>();
 
     public EventPublisher(String brokerUrl) throws JMSException {
-        this.connection = Jms.factory(brokerUrl).createConnection();
-        this.session = connection.createSession(false, Session.AUTO_ACKNOWLEDGE);
+        this(Jms.factory(brokerUrl).createConnection());
+    }
+
+    /** A publisher that logs in, for a broker that lets only its own server write (threat model T77). */
+    public EventPublisher(String brokerUrl, String user, String password) throws JMSException {
+        this(Jms.factory(brokerUrl).createConnection(user, password));
+    }
+
+    private EventPublisher(Connection connection) throws JMSException {
+        this.connection = connection;
+        try {
+            this.session = connection.createSession(false, Session.AUTO_ACKNOWLEDGE); // the broker checks the login here
+        } catch (JMSException e) {
+            connection.close();
+            throw e;
+        }
     }
 
     public synchronized void publish(String topic, String json) throws JMSException {

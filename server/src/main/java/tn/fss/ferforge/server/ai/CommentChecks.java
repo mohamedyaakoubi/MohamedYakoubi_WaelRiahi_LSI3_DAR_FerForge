@@ -13,22 +13,27 @@ import tn.fss.ferforge.common.dto.CheckRequest;
 import tn.fss.ferforge.common.dto.Criterion;
 import tn.fss.ferforge.common.dto.RoundView;
 import tn.fss.ferforge.common.score.CheckPayload;
+import tn.fss.ferforge.server.core.CallLimit;
+import tn.fss.ferforge.server.core.Clock;
 
 /**
  * The judges' comment checks (design F14 a; threat model T70). A request is checked like an
  * evaluation (an open round and its nonce, a criterion and a mark of its grid, an enrolled judge's
  * signature) before any money is spent. Then the model works on another thread while the judge's
- * app asks again. A repeat gets the same answer; each judge has one check at work at a time.
+ * app asks again. A repeat gets the same answer; each judge has one check at work at a time. Each
+ * judge also has an allowance of asks, counted after the signature check (threat model T76).
  */
 public final class CommentChecks {
 
     static final int MAX_COMMENT = 1_000;
+    static final String TOO_OFTEN = "too many checks from this judge; wait a moment";
     private static final int REMEMBERED = 2_000;
 
     private final Supplier<RoundView> round;
     private final Function<String, Optional<String>> keyOfJudge;
     private final AiHelpers helpers; // null when no model is set up
     private final Executor workers;
+    private final CallLimit calls;
     private final Set<String> working = new HashSet<>(); // judges with a check at work
     private final Map<String, CheckAnswer> answers = new LinkedHashMap<>() {
         @Override
@@ -38,10 +43,16 @@ public final class CommentChecks {
     };
 
     public CommentChecks(Supplier<RoundView> round, Function<String, Optional<String>> keyOfJudge, AiHelpers helpers, Executor workers) {
+        this(round, keyOfJudge, helpers, workers, CallLimit.forChecks(Clock.SYSTEM));
+    }
+
+    public CommentChecks(Supplier<RoundView> round, Function<String, Optional<String>> keyOfJudge, AiHelpers helpers, Executor workers,
+                         CallLimit calls) {
         this.round = round;
         this.keyOfJudge = keyOfJudge;
         this.helpers = helpers;
         this.workers = workers;
+        this.calls = calls;
     }
 
     public CheckAnswer check(CheckRequest r) {
@@ -66,6 +77,9 @@ public final class CommentChecks {
         Optional<String> key = keyOfJudge.apply(r.judgeId());
         if (key.isEmpty() || !CheckPayload.verify(r, key.get())) {
             return CheckAnswer.refused("unknown judge or bad signature");
+        }
+        if (!calls.tryCall(r.judgeId())) {
+            return CheckAnswer.refused(TOO_OFTEN);
         }
         String id = CheckPayload.fingerprint(r);
         synchronized (this) {

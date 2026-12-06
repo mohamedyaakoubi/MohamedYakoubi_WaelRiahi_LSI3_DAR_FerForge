@@ -11,6 +11,22 @@ import org.junit.jupiter.api.Test;
 /** F3, F4 and F21: what the small value types of an evaluation promise to the apps and the server. */
 class EvaluationTypesTest {
 
+    /**
+     * Threat model T7 and T10 (constraint 10): what a laptop sends carries no time of its own, so a
+     * laptop's clock can never decide whether an evaluation or a check is on time.
+     */
+    @Test
+    void nothingALaptopSendsCarriesATime() {
+        for (Class<?> sent : new Class<?>[] {SignedScore.class, Feedback.class, CheckRequest.class, SignedCommand.class}) {
+            for (java.lang.reflect.RecordComponent c : sent.getRecordComponents()) {
+                String name = c.getName().toLowerCase(java.util.Locale.ROOT);
+                assertFalse(name.contains("time") || name.contains("millis") || name.contains("date") || name.contains("clock")
+                        || name.contains("nanos"), sent.getSimpleName() + "." + c.getName());
+                assertFalse(c.getType().getName().startsWith("java.time"), sent.getSimpleName() + "." + c.getName());
+            }
+        }
+    }
+
     @Test
     void noWordsAreEmptyTextsNotMissingOnes() {
         Feedback none = Feedback.none();

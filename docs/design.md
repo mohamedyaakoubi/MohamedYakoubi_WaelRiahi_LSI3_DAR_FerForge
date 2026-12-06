@@ -73,7 +73,7 @@ Every requirement has a stable id. Tests, commits, pull requests and decision re
 ```
  laptops (judge, organizer, projector)              browsers
         |  private network (Tailscale)                 | HTTPS / WSS
-        |  RMI over TLS, JMS over TLS, UDP             |
+        |  RMI, JMS, UDP inside WireGuard (no TLS yet) |
         v                                              v
  +--------------------------- cloud machine ------------------------------+
  | score server --JMS--> web gateway           anchor worker --> Hedera    |
@@ -135,8 +135,8 @@ The desktop side exists because the course's technologies (RMI, JMS, CORBA, sock
 
 ## 6. Interfaces (first version, completed slice by slice)
 
-- RMI: `ScoreService` (enroll, current round, submit a signed evaluation) and `OrganizerService` (bind the organizer's key once, then signed commands: create-event, issue-codes, revoke-code, set-on-time, open-round, extend-round, close-round, status, progress, plan, fairness, choose-ranking), exported on fixed ports with TLS socket factories and registered under JNDI names.
-- JMS topics: ranking (the broker keeps its last message, so a screen that starts or reconnects catches up at once: ADR 0013), presence (who is online and the refused heartbeats, every 2 seconds; also kept by the broker), rounds, audit head; JSON text messages only.
+- RMI: `ScoreService` (enroll, current round, submit a signed evaluation) and `OrganizerService` (bind the organizer's key once, then signed commands: create-event, issue-codes, revoke-code, set-on-time, open-round, extend-round, close-round, status, progress, plan, fairness, choose-ranking), exported on fixed ports and registered under JNDI names. The calls travel inside the private network's WireGuard encryption; RMI has no TLS of its own yet (threat model T12). Each judge has an allowance of calls on `ScoreService` and on the AI service (T76): a call over it is answered "wait" at once, and the judge app keeps the evaluation waiting.
+- JMS topics: ranking (the broker keeps its last message, so a screen that starts or reconnects catches up at once: ADR 0013), presence (who is online and the refused heartbeats, every 2 seconds; also kept by the broker), rounds, audit head; JSON text messages only. Only the server may publish: its publisher logs in with a password made at random at each start, and every other connection may only read (T77).
 - UDP heartbeat (slice S4): judge id, sequence number and an Ed25519 signature made with the judge's enrollment key, at most 512 bytes, to port 9876 on the private network, every 2 seconds. It carries no time from the laptop: the server dates it with its own monotonic clock, and the sequence number only has to grow (ADR 0015, which replaces the HMAC of the first version).
 - TCP bridge protocol: one JSON request and one JSON answer per line, at most 4 MiB each: `{"op":"ping"}` or `{"op":"analyse","request":{...}}`, answered by `{"ok":true,...}` or `{"ok":false,"error":"..."}` (section 14).
 - CORBA IDL: module `FerForge` with the analysis interface `FairnessService`, in `idl/FerForge.idl`, the only copy of the contract (ADR 0017).
@@ -166,7 +166,7 @@ The cloud machine, two team laptops on the private network, a disposable clean W
 
 ## 9. Security
 
-See [`threat-model.md`](threat-model.md). In short: signed scores, a hash chain and public anchors against tampering; enrollment codes and keys against impersonation; the server clock and monotonic deadlines against time tricks; allow-list deserialization filters on every RMI stream; internal ports never public; TLS on every connection.
+See [`threat-model.md`](threat-model.md). In short: signed scores, a hash chain and public anchors against tampering; enrollment codes and keys against impersonation; the server clock and monotonic deadlines against time tricks; allow-list deserialization filters on every RMI stream (the JDK's own allow-lists for the registry and the distributed garbage collector); internal ports never public; TLS on every link that leaves the private network (browsers, Neon, Hedera, Gemini). Inside the private network, RMI and JMS rely on WireGuard and have no TLS of their own yet (T12).
 
 ## 10. Peer-review mode (F21)
 

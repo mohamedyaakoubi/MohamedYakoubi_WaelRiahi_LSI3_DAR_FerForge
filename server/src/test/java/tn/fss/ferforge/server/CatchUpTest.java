@@ -18,6 +18,8 @@ import tn.fss.ferforge.messaging.Topics;
 /** F6, ADR 0013 and threat model T37: a screen that starts late gets the current ranking at once. */
 class CatchUpTest {
 
+    private static final String PASSWORD = BrokerSetup.newPassword();
+
     private BrokerService broker;
     private String url;
 
@@ -35,7 +37,7 @@ class CatchUpTest {
     }
 
     private void publish(String topic, long seq) throws Exception {
-        try (EventPublisher publisher = new EventPublisher(url)) {
+        try (EventPublisher publisher = new EventPublisher(url, BrokerSetup.PUBLISHER, PASSWORD)) {
             publisher.publish(topic, new RankingEvent(seq, "R1", 300,
                     List.of(new RankingEvent.Row("team-a", "Team A", (int) seq * 10, 1))).toJson());
         }
@@ -47,7 +49,7 @@ class CatchUpTest {
 
     @Test
     void aLateSubscriberGetsTheLastRankingAndOnlyTheLast() throws Exception {
-        start(BrokerSetup.broker("catch-up-" + System.nanoTime()));
+        start(BrokerSetup.broker("catch-up-" + System.nanoTime(), PASSWORD));
         publish(Topics.RANKING, 1);
         publish(Topics.RANKING, 2);
         BlockingQueue<Long> received = new LinkedBlockingQueue<>();
@@ -79,7 +81,7 @@ class CatchUpTest {
         try (java.net.ServerSocket free = new java.net.ServerSocket(0)) {
             port = free.getLocalPort();
         }
-        broker = BrokerSetup.broker("restart-a-" + System.nanoTime());
+        broker = BrokerSetup.broker("restart-a-" + System.nanoTime(), PASSWORD);
         broker.addConnector("tcp://127.0.0.1:" + port);
         broker.start();
         broker.waitUntilStarted();
@@ -91,7 +93,7 @@ class CatchUpTest {
             assertEquals(1L, received.poll(5, TimeUnit.SECONDS));
             broker.stop();
             broker.waitUntilStopped();
-            broker = BrokerSetup.broker("restart-b-" + System.nanoTime());
+            broker = BrokerSetup.broker("restart-b-" + System.nanoTime(), PASSWORD);
             broker.addConnector("tcp://127.0.0.1:" + port);
             broker.start();
             broker.waitUntilStarted();
@@ -102,7 +104,7 @@ class CatchUpTest {
 
     @Test
     void onlyTheRankingTopicKeepsItsLastMessage() throws Exception {
-        start(BrokerSetup.broker("catch-up-" + System.nanoTime()));
+        start(BrokerSetup.broker("catch-up-" + System.nanoTime(), PASSWORD));
         publish("ferforge.other", 1);
         BlockingQueue<Long> received = new LinkedBlockingQueue<>();
         try (EventSubscriber late = subscribe("ferforge.other", received)) {
