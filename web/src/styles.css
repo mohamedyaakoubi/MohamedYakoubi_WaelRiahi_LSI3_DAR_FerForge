@@ -494,18 +494,62 @@ h1 {
   min-width: 8rem;
 }
 
-.audit-summary p {
-  max-width: 62ch;
-  margin: 0 0 0.4rem;
+/* The verdict and the facts behind it, in one panel: label on the left, result on the right. */
+.audit-panel {
+  background: var(--ff-surface);
+  border: 1px solid var(--ff-border);
+  border-radius: var(--ff-radius);
+  margin: 1rem 0 0;
+}
+
+.audit-panel.is-bad {
+  border-color: var(--ff-warn-border);
 }
 
 .audit-headline {
   font-size: 1.15rem;
-  margin: 0.5rem 0 0.7rem;
+  margin: 0;
+  padding: 0.8rem 1rem;
 }
 
-.audit-headline.is-bad {
+.audit-panel.is-bad .audit-headline {
   color: var(--ff-warn-text);
+  background: var(--ff-warn-bg);
+}
+
+.facts {
+  margin: 0;
+}
+
+.fact {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: 0.2rem 1rem;
+  align-items: baseline;
+  padding: 0.55rem 1rem;
+  border-top: 1px solid var(--ff-border);
+}
+
+.fact dt {
+  color: var(--ff-text-2);
+  font-weight: 500;
+  font-size: 0.9rem;
+}
+
+.fact dd {
+  margin: 0;
+  max-width: 70ch;
+}
+
+.fact dd.fingerprint {
+  max-width: none;
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .fact {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .fingerprint {

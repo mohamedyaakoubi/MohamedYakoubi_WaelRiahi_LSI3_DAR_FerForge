@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Audit } from "../src/api";
 import { ageText, clockText, durationText } from "../src/format";
-import { auditSentences, formatServerTime, pageRange, plural, shortHash } from "../src/record";
+import { auditFacts, auditSentences, formatServerTime, pageRange, plural, shortHash } from "../src/record";
 
 const good: Audit = {
   ok: true,
@@ -44,6 +44,33 @@ describe("audit sentences", () => {
   it("mentions unsigned organizer commands", () => {
     const s = auditSentences({ ...good, commandsUnsigned: 3 });
     expect(s.lines).toContain("3 organizer actions were recorded before the record kept signatures.");
+  });
+});
+
+describe("audit facts", () => {
+  it("gives each sentence a short label, in a fixed order", () => {
+    const f = auditFacts({
+      ...good,
+      anchors: { state: "none", topic: "", checked: 0, lastPosition: -1, lastAt: "", problems: 0 },
+    });
+    expect(f.map((x) => x.label)).toEqual([
+      "Record",
+      "Judge signatures",
+      "Organizer",
+      "Comments",
+      "Problems",
+      "Hedera testnet",
+    ]);
+    expect(f[0]!.text).toBe("The record has 42 entries.");
+  });
+
+  it("leaves out the ledger row when the event is not anchored", () => {
+    expect(auditFacts(good).some((x) => x.label === "Hedera testnet")).toBe(false);
+  });
+
+  it("keeps the label of both organizer rows", () => {
+    const f = auditFacts({ ...good, commandsUnsigned: 3 });
+    expect(f.filter((x) => x.label === "Organizer")).toHaveLength(2);
   });
 });
 

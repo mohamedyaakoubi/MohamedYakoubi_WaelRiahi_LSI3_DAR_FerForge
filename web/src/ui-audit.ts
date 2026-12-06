@@ -3,7 +3,7 @@
 import { getAudit, getRecordPage } from "./api";
 import type { RecordPage } from "./api";
 import { byId, h, hint, icon, setChildren } from "./dom";
-import { auditSentences, formatServerTime, pageRange, shortHash } from "./record";
+import { auditFacts, auditSentences, formatServerTime, pageRange, shortHash } from "./record";
 
 const PAGE_SIZE = 20;
 const MIN_GAP_MS = 5000;
@@ -67,12 +67,33 @@ export function mountAudit(): AuditView {
     try {
       const a = await getAudit();
       const s = auditSentences(a);
+      const good = a.ok && a.anchors.state !== "problem";
       setChildren(
         summary,
-        h("h2", { class: a.ok && a.anchors.state !== "problem" ? "audit-headline" : "audit-headline is-bad" }, s.headline),
-        ...s.lines.map((l) => h("p", {}, l)),
-        h("p", { class: "muted small" }, "Latest fingerprint:"),
-        h("p", { class: "fingerprint" }, a.head === "" ? "none yet" : a.head),
+        h(
+          "div",
+          { class: good ? "audit-panel" : "audit-panel is-bad" },
+          h("h2", { class: "audit-headline" }, good ? null : icon("alert"), good ? "" : " ", s.headline),
+          h(
+            "dl",
+            { class: "facts" },
+            ...auditFacts(a).map((f, i, all) =>
+              h(
+                "div",
+                { class: "fact" },
+                // two rows with one label (organizer) show the label once
+                h("dt", {}, i > 0 && all[i - 1]!.label === f.label ? "" : f.label),
+                h("dd", {}, f.text),
+              ),
+            ),
+            h(
+              "div",
+              { class: "fact" },
+              h("dt", {}, "Latest fingerprint"),
+              h("dd", { class: "fingerprint" }, a.head === "" ? "none yet" : a.head),
+            ),
+          ),
+        ),
       );
       showError(null);
       if (a.records !== auditRecords) {
