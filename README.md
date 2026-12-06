@@ -19,10 +19,7 @@
 </div>
 
 > [!NOTE]
-> **State on 7 December 2026.** Every part runs on one Google Cloud machine: the score server, the web gateway, the CORBA bridge and the Python fairness service. The public page is online, and its address is in this repository's description. The server holds a demonstration event of six invented teams and 21 evaluations; its record checks out against the fingerprints published on the Hedera testnet. The load test of 30 judges and 100 viewers has run on a laptop, not yet against the cloud machine.
-
-> [!IMPORTANT]
-> **The one rule that comes first.** A judge's signed score reaches every screen a moment later, and nobody, the organizers included, can change or drop it afterwards without the audit showing where.
+> **State on 7 December 2026.** Everything runs on one Google Cloud machine, and the public page is online (its address is in this repository's description). It holds a demonstration event of six invented teams. The load test of 30 judges and 100 viewers has run on a laptop, not yet against the cloud machine.
 
 ## What it looks like
 
