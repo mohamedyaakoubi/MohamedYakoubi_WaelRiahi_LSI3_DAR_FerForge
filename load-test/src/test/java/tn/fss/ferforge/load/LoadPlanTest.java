@@ -39,24 +39,25 @@ class LoadPlanTest {
     }
 
     @Test
-    void byDefaultEveryJudgeOfTheFileAndEachSendsHeartbeatsWhenThatStaysUnderTheLimit() {
+    void byDefaultEveryJudgeOfTheFileAndAsManyHeartbeatsAsTheLimitAllows() {
         LoadPlan plan = LoadPlan.from(env(), CODES);
         assertEquals(5, plan.judges().size());
-        assertEquals(5, plan.beatJudges());
+        assertEquals(LoadPlan.MAX_BEAT_JUDGES, plan.beatJudges());
         assertEquals("localhost", plan.host());
     }
 
     @Test
-    void heartbeatsGoForAtMostEightJudgesFromOneProcessSoOneAddressSendsFourPacketsASecond() {
+    void heartbeatsGoForAtMostFourJudgesFromOneProcessSoOneAddressNeverSendsMoreThanFiveInOneSecond() {
         List<String> many = new java.util.ArrayList<>(List.of("judgeId,ownTeam,code"));
         for (int i = 1; i <= 30; i++) {
             many.add("judge-" + i + ",," + CODE_1);
         }
         assertEquals(LoadPlan.MAX_BEAT_JUDGES, LoadPlan.from(env(), many).beatJudges(), "the default stays under the limit");
-        assertTrue(LoadPlan.MAX_BEAT_JUDGES * 1000 / LoadPlan.BEAT_EVERY_MILLIS < 5,
-                "under the server's 5 packets a second per address (threat model T40)");
+        // Judges that enrolled together send in the same second: the worst second holds one packet per
+        // judge, plus one more when a delayed heartbeat is sent late. The server takes 5 (threat model T40).
+        assertTrue(LoadPlan.MAX_BEAT_JUDGES + 1 <= 5, "under the server's 5 packets a second per address");
         IllegalArgumentException tooMany = assertThrows(IllegalArgumentException.class,
-                () -> LoadPlan.from(env("FERFORGE_BEAT_JUDGES", "9"), many));
+                () -> LoadPlan.from(env("FERFORGE_BEAT_JUDGES", "5"), many));
         assertTrue(tooMany.getMessage().contains("5 heartbeats a second"), tooMany.getMessage());
         assertEquals(0, LoadPlan.from(env("FERFORGE_BEAT_JUDGES", "0"), many).beatJudges());
     }

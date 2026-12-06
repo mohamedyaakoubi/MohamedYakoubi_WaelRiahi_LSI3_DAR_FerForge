@@ -11,8 +11,11 @@ import java.util.Random;
  * judges send heartbeats, and how fast they send evaluations.
  *
  * <p>Heartbeats: the server takes at most 5 packets a second from one address (threat model T40)
- * and a judge sends one every 2 s, so one process sends heartbeats for at most
- * {@value #MAX_BEAT_JUDGES} judges (4 packets a second). The server's limit is never raised for a
+ * and a judge sends one every 2 s. Judges that enrolled together send in the same second, so the
+ * worst second holds one packet per judge, and one more when a delayed heartbeat leaves late: one
+ * process sends heartbeats for at most {@value #MAX_BEAT_JUDGES} judges. (A first version allowed 8,
+ * from the average of 4 a second; the local run showed drops, because the limit counts each second,
+ * not the average.) The server's limit is never raised for a
  * test (T90): a run with more judges spreads them over several processes with their own addresses,
  * or lets the others send evaluations only. Codes stay in memory: {@link #toString()} and every
  * error leave them out (T91).
@@ -31,8 +34,8 @@ record LoadPlan(String host, List<Judge> judges, int beatJudges, long pauseMilli
     /** The judge app sends a heartbeat every 2 s (HeartbeatSender). */
     static final long BEAT_EVERY_MILLIS = 2_000;
 
-    /** 8 judges x 1 packet every 2 s = 4 packets a second, under the server's 5 per address. */
-    static final int MAX_BEAT_JUDGES = 8;
+    /** At most one packet per judge in any second, plus one late one: 4 + 1 = 5, the server's limit per address. */
+    static final int MAX_BEAT_JUDGES = 4;
 
     /** A judge id and its one-time code; the code is never shown. */
     record Judge(String id, String code) {
