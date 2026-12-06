@@ -163,6 +163,18 @@ class PresenceListenerTest {
     }
 
     @Test
+    void thePortIsFreeAsSoonAsCloseReturnsEveryTime() throws Exception {
+        int port = 0;
+        for (int i = 0; i < 200; i++) { // the late close showed up only now and then (seen once in CI)
+            PresenceListener listener = PresenceListener.start(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), presence,
+                    id -> Optional.ofNullable(keys.get(id)), Clock.SYSTEM);
+            port = listener.port();
+            listener.close();
+            assertTrue(threadsNamed("presence-listener").isEmpty(), "the listening thread has ended, round " + i);
+        }
+    }
+
+    @Test
     void theListeningThreadNeverKeepsTheServerFromStopping() throws Exception {
         try (PresenceListener listener = listener()) {
             List<Thread> threads = threadsNamed("presence-listener");
