@@ -120,3 +120,9 @@ def test_gaps_are_whole_milliseconds_or_minus_one():
     assert refused(request(evaluations=[evaluation("j1", "t1", gap=-2)])) \
         == "gapMillis must be a whole number from -1 to 604800000"
     limits.check(request(evaluations=[evaluation("j1", "t1", gap=604_800_000)]))
+
+
+def test_the_largest_seed_and_number_of_judges_are_accepted():
+    limits.check(request(seed=2 ** 63 - 1))
+    limits.check(request(evaluations=[evaluation("j%d" % i, "t1") for i in range(limits.MAX_JUDGES)], assigned=[]))
+    assert refused(request(criteria=[{"id": "c1", "maxTenths": 1.0}] * 2)) == "criterion c1 listed twice"

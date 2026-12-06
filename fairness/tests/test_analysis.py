@@ -225,3 +225,113 @@ def test_the_missing_list_is_capped_but_the_count_is_not():
     report = analysis.analyse(req(evaluations, ["t0", "t1"], assigned=assigned, runs=0))
     assert report["missingCount"] == 598
     assert len(report["missing"]) == 500
+
+
+# ------------------------------------------------------------------ cases planted faults found untested
+
+
+def test_a_round_without_any_evaluation_gives_an_empty_report():
+    report = analysis.analyse(req([], ["t0", "t1"], assigned=[("A", "t0")], runs=50))
+    json.dumps(report, allow_nan=False)
+    assert (report["connected"], report["groups"], report["resamplesUsed"], report["ties"]) == (False, 0, 0, [])
+    assert team(report, "t0") == {
+        "teamId": "t0", "evaluations": 0, "rawKnown": False, "rawMean": 0.0, "rawRank": 0, "adjustedKnown": False,
+        "adjusted": 0.0, "adjustedRank": 0, "rankLow": 0, "rankHigh": 0, "keepsRankShare": 0.0}
+    assert judge(report, "A") == {
+        "judgeId": "A", "evaluations": 0, "leniencyKnown": False, "leniency": 0.0, "leniencyLow": 0.0,
+        "leniencyHigh": 0.0, "residualRms": 0.0, "winnerWithout": "", "maxRankShiftWithout": 0,
+        "timedEvaluations": 0, "medianGapMillis": 0}
+    assert report["criteria"] == [{"criterionId": "c1", "marks": 0, "mean": 0.0, "sd": 0.0, "minimum": 0.0,
+                                   "maximum": 0.0, "alphaKnown": False, "alpha": 0.0}]
+    assert report["medianGapMillis"] == 0
+    assert [f["code"] for f in report["flags"]] == ["no-evaluations", "no-evaluations", "missing-evaluations"]
+
+
+def test_a_judge_who_sent_nothing_has_no_leniency_and_hides_nobody_elses():
+    report = analysis.analyse(req(GAVEL, ["t0", "t1", "t2"], assigned=[("idle", "t0")], runs=100))
+    json.dumps(report, allow_nan=False)
+    assert not judge(report, "idle")["leniencyKnown"]
+    assert judge(report, "A")["leniency"] == -20.0
+    assert report["resamplesUsed"] > 0
+
+
+def test_the_systems_points_count_in_the_resamples_and_without_each_judge():
+    # every judge gives t0 10 tenths more, but t1 has 100 more from the system: t1 always wins
+    connected = [ev(j, t, total) for j in "ABC" for t, total in (("t0", 500), ("t1", 490))]
+    # two groups of judges, unequal in size: raw ranking only
+    split = [ev(j, "t0", 500) for j in "ABCD"] + [ev(j, "t1", 490) for j in "EF"]
+    for evaluations, ranges in ((connected, "adjusted"), (split, "raw")):
+        report = analysis.analyse(req(evaluations, ["t0", "t1"], extra={"t1": 100}, runs=50))
+        assert report["rangesFor"] == ranges
+        t1 = team(report, "t1")
+        assert (t1["rawRank"], t1["rankLow"], t1["rankHigh"], t1["keepsRankShare"]) == (1, 1, 1, 1.0)
+        assert {j["winnerWithout"] for j in report["judges"]} == {"t1"}
+        assert {j["maxRankShiftWithout"] for j in report["judges"]} == {0}
+        assert flags(report, "winner-uncertain") == flags(report, "judge-decides-winner") == report["ties"] == []
+
+
+def test_leaving_out_the_one_judge_who_made_the_winner():
+    # means: t0 63.3, t1 56.7, t2 30. Without A: t1 60, t0 50. Without B or C: t0 70, t1 55.
+    marks = {"A": (90, 50, 10), "B": (50, 60, 40), "C": (50, 60, 40)}
+    evaluations = [ev(j, "t%d" % i, total) for j, totals in marks.items() for i, total in enumerate(totals)]
+    report = analysis.analyse(req(evaluations, ["t0", "t1", "t2"], runs=0))
+    assert [(judge(report, j)["winnerWithout"], judge(report, j)["maxRankShiftWithout"]) for j in "ABC"] \
+        == [("t1", 1), ("t0", 0), ("t0", 0)]
+    assert flags(report, "judge-decides-winner") == ["A"]
+
+
+def test_the_raw_ranking_rounds_like_the_published_one():
+    # the server rounds 10.5 up to 11, so t0 and t1 are level and the id decides
+    evaluations = [ev("A", "t0", 10), ev("B", "t0", 11), ev("A", "t1", 11), ev("B", "t1", 11)]
+    report = analysis.analyse(req(evaluations, ["t0", "t1"], runs=0))
+    assert (team(report, "t0")["rawRank"], team(report, "t1")["rawRank"]) == (1, 2)
+    assert team(report, "t0")["rawMean"] == 10.5
+    thirds = analysis.analyse(req([ev(j, "t0", v) for j, v in zip("ABC", (10, 10, 11))], ["t0"], runs=0))
+    assert team(thirds, "t0")["rawMean"] == 10.3333
+
+
+def test_ties_are_exactly_the_neighbours_whose_ranges_overlap():
+    for seed in (81, 82, 83):
+        rng = np.random.default_rng(seed)
+        evaluations = [ev("j%d" % j, "t%d" % i, round(500 - 40 * i + rng.normal(0, 40))) for j in range(5) for i in range(8)]
+        report = analysis.analyse(req(evaluations, ["t%d" % i for i in range(8)], runs=200, seed=seed))
+        ordered = sorted(report["teams"], key=lambda t: t["adjustedRank"])
+        together = {(a, b) for group in report["ties"] for a, b in zip(group, group[1:])}
+        assert together == {(a["teamId"], b["teamId"]) for a, b in zip(ordered, ordered[1:]) if a["rankHigh"] >= b["rankLow"]}
+        assert all(len(group) > 1 for group in report["ties"])
+
+
+def test_agreement_between_the_two_limits_is_tentative():
+    # worked by hand: observed 400, expected 1333.3, alpha 0.7
+    evaluations = [ev("A", "t0", 10), ev("B", "t0", 20), ev("A", "t1", 30), ev("B", "t1", 40)]
+    report = analysis.analyse(req(evaluations, ["t0", "t1"], runs=0))
+    assert report["criteria"][0]["alpha"] == 0.7
+    assert (flags(report, "tentative-agreement"), flags(report, "low-agreement")) == (["c1"], [])
+
+
+def test_two_evaluations_in_the_same_instant_are_a_gap_of_zero():
+    report = analysis.analyse(req([ev("A", "t0", 50, gap=0), ev("A", "t1", 50, gap=10)], ["t0", "t1"], runs=0))
+    assert (judge(report, "A")["timedEvaluations"], judge(report, "A")["medianGapMillis"], report["medianGapMillis"]) == (2, 5, 5)
+
+
+def test_two_evaluations_are_too_few_to_call_a_judge_out_of_line():
+    evaluations, teams = crossed_design(91)
+    evaluations += [ev("new", "t0", 0), ev("new", "t5", 1000)]
+    report = analysis.analyse(req(evaluations, teams, runs=0))
+    assert judge(report, "new")["residualRms"] > 5 * judge(report, "j0")["residualRms"]
+    assert flags(report, "judge-out-of-line") == []
+
+
+def test_the_error_bar_is_the_middle_95_percent_of_the_resamples():
+    evaluations, teams = crossed_design(95)
+    report = analysis.analyse(req(evaluations, teams, runs=100, seed=5))
+    boot = stats.bootstrap([teams.index(e["teamId"]) for e in evaluations], [int(e["judgeId"][1:]) for e in evaluations],
+                           [e["totalTenths"] for e in evaluations], 6, 6, runs=100, seed=5)
+    low, high = np.percentile(boot.leniency[:, 2], [2.5, 97.5])
+    assert judge(report, "j2")["leniencyLow"] == pytest.approx(low, abs=1e-4)
+    assert judge(report, "j2")["leniencyHigh"] == pytest.approx(high, abs=1e-4)
+
+
+def test_one_mark_has_no_spread():
+    report = analysis.analyse(req([ev("A", "t0", 50)], ["t0"], runs=0))
+    assert (report["criteria"][0]["marks"], report["criteria"][0]["sd"]) == (1, 0.0)
