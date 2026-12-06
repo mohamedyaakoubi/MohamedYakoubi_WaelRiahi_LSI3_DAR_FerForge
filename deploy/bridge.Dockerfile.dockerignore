@@ -1,0 +1,3 @@
+# Used instead of the repository's .dockerignore when building deploy/bridge.Dockerfile.
+*
+!corba-bridge/target/ferforge-corba-bridge.jar
