@@ -18,6 +18,7 @@ import tn.fss.ferforge.audit.Audit;
 import tn.fss.ferforge.common.dto.Feedback;
 import tn.fss.ferforge.common.json.CanonicalJson;
 import tn.fss.ferforge.common.record.RecordChain;
+import tn.fss.ferforge.common.score.DigestPayload;
 
 /**
  * The gateway's read-only view of the record and the comments (design F10, F16; ADR 0012). The two
@@ -60,13 +61,25 @@ final class RecordView {
 
     /** Everything read at one moment. Immutable. */
     record Snapshot(List<RecordChain.Link> links, Status status, Map<String, Reviewer> reviewers, List<Score> scores,
-                    Map<String, Feedback> words) {}
+                    Map<String, Feedback> words, Map<String, List<String>> digests) {
+
+        Snapshot(List<RecordChain.Link> links, Status status, Map<String, Reviewer> reviewers, List<Score> scores,
+                 Map<String, Feedback> words) {
+            this(links, status, reviewers, scores, words, Map.of());
+        }
+
+        /** The approved digest of a team in a round, sentence by sentence; empty if none. */
+        List<String> digest(String roundId, String teamId) {
+            return digests.getOrDefault(roundId + "|" + teamId, List.of());
+        }
+    }
 
     static final long MIN_INTERVAL_NANOS = 1_000_000_000L;
     private static final Pattern PROBLEM_AT = Pattern.compile("record (\\d+)");
 
     private final Path journal;
     private final Path comments;
+    private final Path digests; // null: no digests file
     private final LongSupplier nanos;
     private Snapshot snapshot = new Snapshot(List.of(), new Status(true, 0, RecordChain.GENESIS, 0, 0, 0, 0, 0, 0, -1),
             Map.of(), List.of(), Map.of());
@@ -75,8 +88,13 @@ final class RecordView {
     private boolean everRead;
 
     RecordView(Path journal, Path comments, LongSupplier nanos) {
+        this(journal, comments, null, nanos);
+    }
+
+    RecordView(Path journal, Path comments, Path digests, LongSupplier nanos) {
         this.journal = journal;
         this.comments = comments;
+        this.digests = digests;
         this.nanos = nanos;
     }
 
@@ -105,7 +123,8 @@ final class RecordView {
             // here has its words in the comments file read next
             List<String> recordLines = completeLines(journal);
             List<String> commentLines = completeLines(comments);
-            snapshot = build(recordLines, commentLines);
+            // the server writes a digest's text before the record names it, as with the words
+            snapshot = build(recordLines, commentLines, digests == null ? List.of() : completeLines(digests));
             readSize = size;
         } catch (IOException e) {
             // keep the last good snapshot; the next call tries again
@@ -133,8 +152,12 @@ final class RecordView {
         return lines;
     }
 
-    @SuppressWarnings("unchecked")
     static Snapshot build(List<String> recordLines, List<String> commentLines) {
+        return build(recordLines, commentLines, List.of());
+    }
+
+    @SuppressWarnings("unchecked")
+    static Snapshot build(List<String> recordLines, List<String> commentLines, List<String> digestLines) {
         List<RecordChain.Link> links;
         try {
             links = RecordChain.verify(recordLines);
@@ -145,6 +168,7 @@ final class RecordView {
         Map<String, Reviewer> reviewers = new HashMap<>();
         List<Score> scores = new ArrayList<>();
         Set<String> scoreIds = new HashSet<>();
+        Map<String, String> approved = new HashMap<>(); // round|team -> fingerprint the organizer approved
         for (RecordChain.Link link : links) {
             Map<String, Object> p = link.payload();
             switch (link.type()) {
@@ -167,6 +191,7 @@ final class RecordView {
                     scores.add(s);
                     scoreIds.add(s.scoreId());
                 }
+                case "digest-approved" -> approved.put(p.get("roundId") + "|" + p.get("teamId"), String.valueOf(p.get("digestHash")));
                 default -> { }
             }
         }
@@ -195,6 +220,31 @@ final class RecordView {
         Status status = new Status(report.ok(), report.records(), report.head(), report.scores(), report.scoresVerified(),
                 report.commandsVerified(), report.commandsUnsigned(), report.commentsMatched(), report.problems().size(),
                 firstProblemAt);
-        return new Snapshot(List.copyOf(links), status, Map.copyOf(reviewers), List.copyOf(scores), Map.copyOf(words));
+        return new Snapshot(List.copyOf(links), status, Map.copyOf(reviewers), List.copyOf(scores), Map.copyOf(words),
+                approvedDigests(digestLines, approved));
+    }
+
+    /**
+     * The digests the record says the organizer approved, whose text matches the approved
+     * fingerprint (threat model T74): a line edited by hand, or not approved, is never shown.
+     */
+    @SuppressWarnings("unchecked")
+    static Map<String, List<String>> approvedDigests(List<String> digestLines, Map<String, String> approved) {
+        Map<String, List<String>> shown = new HashMap<>();
+        for (String line : digestLines) {
+            try {
+                Map<String, Object> m = CanonicalJson.read(line);
+                String roundId = (String) m.get("roundId");
+                String teamId = (String) m.get("teamId");
+                List<Map<String, String>> sentences = (List<Map<String, String>>) m.get("sentences");
+                String hash = DigestPayload.fingerprint(roundId, teamId, sentences);
+                if (hash.equals(approved.get(roundId + "|" + teamId))) {
+                    shown.put(roundId + "|" + teamId, sentences.stream().map(s -> s.get("text")).toList());
+                }
+            } catch (RuntimeException e) {
+                // an unreadable line is not shown
+            }
+        }
+        return Map.copyOf(shown);
     }
 }

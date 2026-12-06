@@ -18,6 +18,7 @@ final class RecordFixture {
 
     final List<String> record = new ArrayList<>();
     final List<String> comments = new ArrayList<>();
+    final List<String> digests = new ArrayList<>();
     final Map<String, KeyPair> keys = new HashMap<>();
     private String head = RecordChain.GENESIS;
 
@@ -52,7 +53,21 @@ final class RecordFixture {
     }
 
     RecordView.Snapshot snapshot() {
-        return RecordView.build(record, comments);
+        return RecordView.build(record, comments, digests);
+    }
+
+    /** Writes a digest's line as the server does, and its approval record if {@code approved}. */
+    String digest(String roundId, String teamId, boolean approved, String... texts) {
+        List<Map<String, String>> sentences = new ArrayList<>();
+        for (int i = 0; i < texts.length; i++) {
+            sentences.add(Map.of("text", texts[i], "source", "c" + (i + 1)));
+        }
+        String hash = tn.fss.ferforge.common.score.DigestPayload.fingerprint(roundId, teamId, sentences);
+        digests.add(CanonicalJson.write(Map.of("roundId", roundId, "teamId", teamId, "hash", hash, "sentences", sentences)));
+        if (approved) {
+            add("digest-approved", Map.of("seq", 50L, "roundId", roundId, "teamId", teamId, "digestHash", hash, "sentences", texts.length));
+        }
+        return hash;
     }
 
     static String text(List<String> lines) {

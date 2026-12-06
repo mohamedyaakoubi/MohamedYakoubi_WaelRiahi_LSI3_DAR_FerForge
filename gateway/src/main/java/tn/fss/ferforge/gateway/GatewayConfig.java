@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  * in that folder (design section 13, threat model T20).
  */
 record GatewayConfig(String bindHost, int port, String serverHost, int registryPort, int brokerPort, Path record,
-                     Path comments, Cors cors, Set<String> trustedProxies, Optional<Path> webDir,
+                     Path comments, Path digests, Cors cors, Set<String> trustedProxies, Optional<Path> webDir,
                      Optional<AnchorSource> anchors) {
 
     /** The ledger topic to compare the record with, and this event's name in the anchors. */
@@ -42,6 +42,7 @@ record GatewayConfig(String bindHost, int port, String serverHost, int registryP
                 port(env, "FERFORGE_BROKER_PORT", 61616),
                 Path.of(env.getOrDefault("FERFORGE_RECORD_FILE", "data/journal.jsonl")),
                 Path.of(env.getOrDefault("FERFORGE_COMMENTS_FILE", "data/feedback.jsonl")),
+                Path.of(env.getOrDefault("FERFORGE_DIGESTS_FILE", "data/digests.jsonl")),
                 Cors.parse(env.get("FERFORGE_ALLOWED_ORIGINS")),
                 trusted,
                 web.isEmpty() ? Optional.empty() : Optional.of(Path.of(web)),

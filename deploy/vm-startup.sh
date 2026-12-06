@@ -124,7 +124,7 @@ ALLOWED_ORIGINS=$(meta ferforge-allowed-origins)
 CLOUDFLARED_IMAGE=cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
 RECORD_DIR="/var/lib/ferforge/$EVENT_FOLDER"
 if [ -n "$GATEWAY_IMAGE" ] && [ -n "$TUNNEL_TOKEN" ] && [ -f "$RECORD_DIR/journal.jsonl" ]; then
-  touch "$RECORD_DIR/feedback.jsonl"
+  touch "$RECORD_DIR/feedback.jsonl" "$RECORD_DIR/digests.jsonl"
   docker network inspect ferforge-web >/dev/null 2>&1 || docker network create --subnet 172.30.0.0/24 ferforge-web >/dev/null
   docker pull -q "$GATEWAY_IMAGE" && docker pull -q "$CLOUDFLARED_IMAGE"
   docker rm -f ferforge-gateway ferforge-tunnel >/dev/null 2>&1 || true
@@ -132,6 +132,7 @@ if [ -n "$GATEWAY_IMAGE" ] && [ -n "$TUNNEL_TOKEN" ] && [ -f "$RECORD_DIR/journa
     --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --memory 512m \
     -v "$RECORD_DIR/journal.jsonl:/record/journal.jsonl:ro" \
     -v "$RECORD_DIR/feedback.jsonl:/record/feedback.jsonl:ro" \
+    -v "$RECORD_DIR/digests.jsonl:/record/digests.jsonl:ro" \
     -e FERFORGE_HOST="$TS_IP" \
     -e FERFORGE_ALLOWED_ORIGINS="$ALLOWED_ORIGINS" \
     -e FERFORGE_TRUSTED_PROXIES=172.30.0.20 \

@@ -99,4 +99,25 @@ class FeedbackAccessTest {
     void aJudgeWithNoTeamHasNoCommentsToRead() {
         assertTrue(read(signed(f, "judge-1", "judge-1", challenge())).reason().contains("no team"));
     }
+
+    @Test
+    void aTeamReadsItsApprovedDigestsOfClosedRoundsOnly() {
+        f.digest("R1", "team-01", true, "The demo works.", "The README needs setup steps.");
+        f.digest("R1", "team-02", true, "Another team's digest.");
+        f.digest("R2", "team-01", true, "A digest of the open round.");
+        FeedbackAccess.Answer a = read(signed(f, "rev-1", "rev-1", challenge()));
+        assertEquals(List.of(Map.of("roundId", "R1", "sentences", List.of("The demo works.", "The README needs setup steps."))),
+                a.digests());
+    }
+
+    @Test
+    void aDigestThatIsNotApprovedOrWhoseTextWasChangedIsNeverShown() {
+        f.digest("R1", "team-01", false, "A draft nobody approved.");
+        assertEquals(List.of(), read(signed(f, "rev-1", "rev-1", challenge())).digests());
+        f.digest("R1", "team-01", true, "The demo works.");
+        f.digests.set(f.digests.size() - 1, f.digests.get(f.digests.size() - 1).replace("The demo works.", "The best team."));
+        assertEquals(List.of(), read(signed(f, "rev-1", "rev-1", challenge())).digests(), "the text must match the approved fingerprint (T74)");
+        f.digests.add("not json");
+        assertEquals(List.of(), read(signed(f, "rev-1", "rev-1", challenge())).digests());
+    }
 }

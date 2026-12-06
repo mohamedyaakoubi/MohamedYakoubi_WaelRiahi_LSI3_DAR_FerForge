@@ -38,7 +38,7 @@ public final class FerForgeGateway implements AutoCloseable {
         LongSupplier nanos = System::nanoTime;
         RankingFeed feed = new RankingFeed();
         hub = new LiveHub(feed, nanos);
-        RecordView record = new RecordView(config.record(), config.comments(), nanos);
+        RecordView record = new RecordView(config.record(), config.comments(), config.digests(), nanos);
         ServerLink server = new ServerLink(() -> lookUp(config.serverHost(), config.registryPort()), CALL_LIMIT, nanos);
         Supplier<Map<String, Object>> anchors = AnchorStatus::off;
         if (config.anchors().isPresent()) {
