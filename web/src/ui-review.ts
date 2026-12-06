@@ -53,6 +53,13 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
   const noteBox = h("p", { class: "notice notice-info", role: "status", hidden: true });
   const outboxBox = h("div", { class: "review-block" });
   const bannerBox = h("p", { class: "round-line" });
+  const identityLine = h("p", {});
+  const statusPanel = h(
+    "div",
+    { class: "status-panel review-block", hidden: true },
+    h("div", { class: "status-cell" }, identityLine),
+    h("div", { class: "status-cell" }, bannerBox),
+  );
   const formBox = h("div", {});
   const receiptsBox = h("div", { class: "review-block" });
   const feedbackBox = h("div", { class: "review-block" });
@@ -60,11 +67,11 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
   setChildren(
     root,
     supportBox,
+    statusPanel,
     identityBox,
     errorBox,
     noteBox,
     outboxBox,
-    bannerBox,
     formBox,
     receiptsBox,
     feedbackBox,
@@ -109,21 +116,18 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
   }
 
   function renderIdentity(): void {
+    statusPanel.hidden = true;
     if (!support.ok) {
       setChildren(identityBox);
       return;
     }
     if (identity) {
-      setChildren(
-        identityBox,
-        h(
-          "p",
-          {},
-          identity.ownTeam === ""
-            ? `You are enrolled as reviewer ${identity.judgeId}.`
-            : `You are enrolled as reviewer ${identity.judgeId}. Your own team is ${teamName(identity.ownTeam)}, so it is not in the team list.`,
-        ),
-      );
+      setChildren(identityBox);
+      identityLine.textContent =
+        identity.ownTeam === ""
+          ? `You are enrolled as reviewer ${identity.judgeId}.`
+          : `You are enrolled as reviewer ${identity.judgeId}. Your own team is ${teamName(identity.ownTeam)}, so it is not in the team list.`;
+      statusPanel.hidden = false;
       return;
     }
     const codeHint = hint(

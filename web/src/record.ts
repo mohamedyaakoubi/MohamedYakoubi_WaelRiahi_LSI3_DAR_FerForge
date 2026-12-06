@@ -45,53 +45,70 @@ export function anchorSentence(a: Anchors): string | null {
   }
 }
 
-export function auditSentences(a: Audit): { headline: string; lines: string[] } {
-  const lines: string[] = [];
-  lines.push(`The record has ${a.records} ${plural(a.records, "entry", "entries")}.`);
+export type AuditFact = { label: string; text: string };
+
+/** The audit as short rows: what was checked and what the check found. */
+export function auditFacts(a: Audit): AuditFact[] {
+  const facts: AuditFact[] = [];
+  const add = (label: string, text: string) => facts.push({ label, text });
+  add("Record", `The record has ${a.records} ${plural(a.records, "entry", "entries")}.`);
 
   if (a.scores === 0) {
-    lines.push("No score has been recorded yet.");
+    add("Judge signatures", "No score has been recorded yet.");
   } else if (a.scoresVerified === a.scores) {
-    lines.push(
+    add(
+      "Judge signatures",
       a.scores === 1
         ? "The one score carries a valid judge signature."
         : `Every one of the ${a.scores} scores carries a valid judge signature.`,
     );
   } else {
-    lines.push(
+    add(
+      "Judge signatures",
       `${a.scoresVerified} of the ${a.scores} ${plural(a.scores, "score", "scores")} carry a valid judge signature. ${a.scores - a.scoresVerified} do not.`,
     );
   }
 
   if (a.commandsVerified > 0) {
-    lines.push(
+    add(
+      "Organizer",
       a.commandsVerified === 1
         ? "1 organizer command carries a valid signature."
         : `${a.commandsVerified} organizer commands carry a valid signature.`,
     );
   }
   if (a.commandsUnsigned > 0) {
-    lines.push(
+    add(
+      "Organizer",
       a.commandsUnsigned === 1
         ? "1 organizer action was recorded before the record kept signatures."
         : `${a.commandsUnsigned} organizer actions were recorded before the record kept signatures.`,
     );
   }
 
-  lines.push(
+  add(
+    "Comments",
     `The comments of ${a.commentsMatched} ${plural(a.commentsMatched, "score", "scores")} match the fingerprints in the record.`,
   );
 
   if (a.problems === 0) {
-    lines.push("No problem was found.");
+    add("Problems", "No problem was found.");
   } else {
     const first = a.firstProblemAt >= 0 ? ` The first is at entry ${a.firstProblemAt}.` : "";
-    lines.push(
+    add(
+      "Problems",
       `${a.problems} ${plural(a.problems, "problem was", "problems were")} found.${first}`,
     );
   }
   const ledger = anchorSentence(a.anchors);
-  if (ledger !== null) lines.push(ledger);
+  if (ledger !== null) add("Hedera testnet", ledger);
+  return facts;
+}
+
+export function auditSentences(a: Audit): { headline: string; lines: string[] } {
   const ok = a.ok && a.anchors.state !== "problem";
-  return { headline: ok ? "The record checks out." : "The check found problems.", lines };
+  return {
+    headline: ok ? "The record checks out." : "The check found problems.",
+    lines: auditFacts(a).map((f) => f.text),
+  };
 }

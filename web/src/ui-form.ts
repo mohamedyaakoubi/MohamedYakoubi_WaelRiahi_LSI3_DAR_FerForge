@@ -7,6 +7,8 @@ import { commentNeed } from "./form";
 import type { FormInput, Problem } from "./form";
 import { LIMITS, formatPoints, reasonText } from "./rules";
 
+const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
 export type FormHandle = {
   element: HTMLElement;
   read(): FormInput;
@@ -43,12 +45,17 @@ export function buildForm(
     return box;
   }
 
+  // The line "a comment is required because..." and the error that says the same thing must not
+  // both show: while a comment error is on screen the line is hidden, and it returns with the error.
+  const refreshers = new Map<string, () => void>();
+
   function clearField(key: string): void {
     const e = errors.get(key);
     if (!e) return;
     e.box.hidden = true;
     e.box.textContent = "";
     e.control.removeAttribute("aria-invalid");
+    refreshers.get(key)?.();
   }
 
   // ---- team
@@ -105,19 +112,25 @@ export function buildForm(
 
     const refresh = () => {
       const need = commentNeed(grid, c, mark.value);
-      req.textContent = need ? `Required: ${reasonText(need)}.` : "";
+      req.textContent = need ? `${capital(reasonText(need))}.` : "";
       req.hidden = !need;
       req.className = "req-on small";
       area.setAttribute("aria-required", need ? "true" : "false");
       comLabel.textContent = need ? "Comment (required)" : "Comment (optional)";
     };
     mark.addEventListener("input", refresh);
+    refreshers.set(`comment:${c.id}`, refresh);
     refresh();
 
     return h(
       "div",
       { class: "criterion" },
-      h("label", { for: markId, class: "criterion-label" }, c.label),
+      h(
+        "label",
+        { for: markId, class: "criterion-label" },
+        h("span", { class: "criterion-no", "aria-hidden": "true" }, `${i + 1}`),
+        c.label,
+      ),
       c.labelFr === "" ? null : h("p", { class: "criterion-fr", lang: "fr", id: frId }, c.labelFr),
       h(
         "div",
@@ -126,7 +139,7 @@ export function buildForm(
         h(
           "span",
           { class: "muted small", id: stepId },
-          `points, from 0 to ${formatPoints(c.maxTenths)}, in steps of ${formatPoints(c.stepTenths)}`,
+          `out of ${formatPoints(c.maxTenths)} points, in steps of ${formatPoints(c.stepTenths)}`,
         ),
       ),
       markError,
@@ -236,7 +249,7 @@ export function buildForm(
     "form",
     { class: "review-form", novalidate: true, autocomplete: "off" },
     teamBlock,
-    ...criteriaBlocks,
+    h("div", { class: "criteria" }, ...criteriaBlocks),
     bonusSection,
     finalBlock,
     systemNote,
@@ -280,6 +293,10 @@ export function buildForm(
         if (!e) continue;
         e.box.textContent = p.message;
         e.box.hidden = false;
+        if (p.field.startsWith("comment:")) {
+          const line = requirementLines.get(p.field.slice("comment:".length));
+          if (line) line.hidden = true;
+        }
         e.control.setAttribute("aria-invalid", "true");
         first = first ?? e.control;
       }

@@ -352,6 +352,10 @@ h1 {
   border-color: var(--ff-info-border);
 }
 
+#review-body .notice {
+  max-width: 46rem;
+}
+
 .field-error {
   color: var(--ff-error);
   font-weight: 500;
@@ -367,6 +371,34 @@ h1 {
 
 /* ------------------------------------------------------------------ ranking and audit */
 
+/* One bordered strip that holds the state of the page: live state and age, and the round. */
+.status-panel {
+  display: flex;
+  flex-wrap: wrap;
+  background: var(--ff-surface);
+  border: 1px solid var(--ff-border);
+  border-radius: var(--ff-radius);
+  margin: 0 0 1.5rem;
+}
+
+.status-panel[hidden] {
+  display: none;
+}
+
+.status-cell {
+  flex: 1 1 18rem;
+  min-width: 0;
+  padding: 0.75rem 1rem;
+}
+
+.status-cell + .status-cell {
+  border-left: 1px solid var(--ff-border);
+}
+
+.status-cell p {
+  margin: 0;
+}
+
 .status-row {
   display: flex;
   align-items: center;
@@ -379,6 +411,23 @@ h1 {
   font-weight: 600;
 }
 
+/* The state is also a shape, not only a colour: a filled dot when live, a ring when not. */
+.live-status::before {
+  content: "";
+  display: inline-block;
+  box-sizing: border-box;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  vertical-align: 0.05em;
+}
+
+.live-status.is-live::before {
+  background: currentColor;
+}
+
 .live-status.is-live {
   color: var(--ff-accent);
 }
@@ -389,6 +438,17 @@ h1 {
 
 .round-line {
   margin: 0.25rem 0 1rem;
+}
+
+.status-cell .round-line {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .status-cell + .status-cell {
+    border-left: 0;
+    border-top: 1px solid var(--ff-border);
+  }
 }
 
 .average-note {
@@ -442,18 +502,62 @@ h1 {
   min-width: 8rem;
 }
 
-.audit-summary p {
-  max-width: 62ch;
-  margin: 0 0 0.4rem;
+/* The verdict and the facts behind it, in one panel: label on the left, result on the right. */
+.audit-panel {
+  background: var(--ff-surface);
+  border: 1px solid var(--ff-border);
+  border-radius: var(--ff-radius);
+  margin: 1rem 0 0;
+}
+
+.audit-panel.is-bad {
+  border-color: var(--ff-warn-border);
 }
 
 .audit-headline {
   font-size: 1.15rem;
-  margin: 0.5rem 0 0.7rem;
+  margin: 0;
+  padding: 0.8rem 1rem;
 }
 
-.audit-headline.is-bad {
+.audit-panel.is-bad .audit-headline {
   color: var(--ff-warn-text);
+  background: var(--ff-warn-bg);
+}
+
+.facts {
+  margin: 0;
+}
+
+.fact {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: 0.2rem 1rem;
+  align-items: baseline;
+  padding: 0.55rem 1rem;
+  border-top: 1px solid var(--ff-border);
+}
+
+.fact dt {
+  color: var(--ff-text-2);
+  font-weight: 500;
+  font-size: 0.9rem;
+}
+
+.fact dd {
+  margin: 0;
+  max-width: 70ch;
+}
+
+.fact dd.fingerprint {
+  max-width: none;
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .fact {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .fingerprint {
@@ -651,23 +755,48 @@ h1 {
   width: auto;
 }
 
+/* The criteria sit in one panel, numbered, with the teacher's French wording under each. */
+.criteria {
+  margin-top: 1.75rem;
+  background: var(--ff-surface);
+  border: 1px solid var(--ff-border);
+  border-radius: var(--ff-radius);
+}
+
 .criterion {
-  padding-block: 1.1rem;
+  padding: 1.1rem 1rem;
   border-top: 1px solid var(--ff-border);
 }
 
+.criterion:first-child {
+  border-top: 0;
+}
+
 .criterion-label {
-  display: block;
+  display: flex;
+  gap: 0.6rem;
   font-weight: 500;
   margin-bottom: 0.2rem;
   max-width: 62ch;
 }
 
+.criterion-no {
+  flex: 0 0 1.2rem;
+  color: var(--ff-text-2);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
 .criterion-fr {
   font-size: 0.85rem;
+  font-style: italic;
   color: var(--ff-text-2);
-  margin: 0 0 0.6rem;
+  margin: 0 0 0.6rem 1.8rem;
   max-width: 66ch;
+}
+
+.bonus-item .criterion-fr {
+  font-style: italic;
 }
 
 .mark-row {
