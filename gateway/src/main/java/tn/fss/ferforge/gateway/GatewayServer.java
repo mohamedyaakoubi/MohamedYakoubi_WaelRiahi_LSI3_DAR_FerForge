@@ -48,6 +48,10 @@ final class GatewayServer implements AutoCloseable {
         connector.setIdleTimeout(15_000);
         server.addConnector(connector);
         server.setErrorHandler((request, response, callback) -> {
+            if (response.getStatus() == 304) { // Jetty sends "not modified" this way too; it has no body
+                response.write(true, ByteBuffer.allocate(0), callback);
+                return true;
+            }
             int status = response.getStatus() >= 400 ? response.getStatus() : 500;
             write(response, callback, new GatewayApi.Answer(status, GatewayApi.error(status, "the request was refused").json(),
                     SecurityHeaders.api()), false);

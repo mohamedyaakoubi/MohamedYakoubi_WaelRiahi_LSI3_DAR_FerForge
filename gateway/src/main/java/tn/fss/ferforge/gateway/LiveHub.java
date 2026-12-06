@@ -157,6 +157,11 @@ final class LiveHub {
         publish(statusJson(nowLive));
     }
 
+    /** How many addresses have a connection (for tests). */
+    synchronized int trackedAddresses() {
+        return perAddress.size();
+    }
+
     synchronized int connections() {
         return connections.size();
     }
@@ -199,7 +204,6 @@ final class LiveHub {
             return;
         }
         c.closed = true;
-        c.queue.clear();
         c.closeCode = code;
         c.closeReason = reason;
         connections.remove(c.client);

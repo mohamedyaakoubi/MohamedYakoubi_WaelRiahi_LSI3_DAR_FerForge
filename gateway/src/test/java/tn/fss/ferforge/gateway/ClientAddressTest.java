@@ -44,7 +44,7 @@ class ClientAddressTest {
     void literalsOnly() {
         assertTrue(ClientAddress.isIpLiteral("10.0.0.1"));
         assertTrue(ClientAddress.isIpLiteral("::1"));
-        for (String bad : new String[] {"", "localhost", "10.0.0.256", "fe80::1%eth0", "abc", "1".repeat(46)}) {
+        for (String bad : new String[] {"", "localhost", "10.0.0.256", "fe80::1%eth0", "fe80::1%1", "abc"}) {
             assertFalse(ClientAddress.isIpLiteral(bad), bad);
         }
     }

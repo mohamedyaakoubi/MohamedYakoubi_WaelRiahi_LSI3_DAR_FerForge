@@ -182,6 +182,21 @@ class LiveHubTest {
     }
 
     @Test
+    void aDroppedConnectionGivesItsPlaceBackOnce() {
+        for (int i = 0; i < LiveHub.MAX_PER_ADDRESS; i++) {
+            FakeClient c = open("a", 0);
+            hub.message(c, "x".repeat(LiveHub.MAX_MESSAGE + 1));
+            hub.closed(c); // the library reports the end as well
+        }
+        assertEquals(0, hub.trackedAddresses(), "nothing is kept for an address without a connection");
+        for (int i = 0; i < LiveHub.MAX_PER_ADDRESS; i++) {
+            open("a", 0);
+        }
+        assertEquals(1, hub.trackedAddresses());
+        assertFalse(hub.open(new FakeClient("a", false), 0));
+    }
+
+    @Test
     void waitingEventsLeaveInOrderAndNoneAfterTheEnd() {
         FakeClient c = new FakeClient("s", true);
         hub.open(c, 0);

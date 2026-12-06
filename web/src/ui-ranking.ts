@@ -98,7 +98,7 @@ export function mountRanking(round: RoundStore, onNewRanking: (r: Ranking) => vo
       h(
         "tr",
         {},
-        h("td", { class: "num" }, rank === null ? "none" : String(rank)),
+        h("td", { class: "num" }, rank === null ? "" : String(rank)),
         h("th", { scope: "row", class: "team-name" }, row.name),
         h(
           "td",

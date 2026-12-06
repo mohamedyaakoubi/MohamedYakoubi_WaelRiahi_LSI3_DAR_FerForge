@@ -94,7 +94,7 @@ final class RecordView {
      */
     synchronized Snapshot fresh() {
         long now = nanos.getAsLong();
-        long size = size(journal);
+        long size = journal.toFile().length(); // 0 while there is no file
         if (everRead && size == readSize) {
             return snapshot;
         }
@@ -196,13 +196,5 @@ final class RecordView {
                 report.commandsVerified(), report.commandsUnsigned(), report.commentsMatched(), report.problems().size(),
                 firstProblemAt);
         return new Snapshot(List.copyOf(links), status, Map.copyOf(reviewers), List.copyOf(scores), Map.copyOf(words));
-    }
-
-    private static long size(Path file) {
-        try {
-            return Files.exists(file) ? Files.size(file) : 0;
-        } catch (IOException e) {
-            return -1;
-        }
     }
 }

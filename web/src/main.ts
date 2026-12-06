@@ -46,7 +46,11 @@ async function start(): Promise<void> {
   window.addEventListener("hashchange", show);
   show();
 
-  const tickReview = await mountReview(round);
+  // a fault in the review part must not take the ranking and the audit down with it
+  const tickReview = await mountReview(round).catch(() => {
+    byId("review-body").textContent = "The review form could not start. Reload the page, or try another browser.";
+    return () => undefined;
+  });
   setInterval(() => {
     tickRanking();
     tickReview();

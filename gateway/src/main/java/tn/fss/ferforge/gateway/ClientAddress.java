@@ -38,7 +38,7 @@ final class ClientAddress {
     }
 
     static boolean isIpLiteral(String text) {
-        if (text.isEmpty() || text.length() > 45 || !text.chars().allMatch(c -> Character.digit(c, 16) >= 0 || c == '.' || c == ':')) {
+        if (text.isEmpty() || !text.chars().allMatch(c -> Character.digit(c, 16) >= 0 || c == '.' || c == ':')) {
             return false;
         }
         try {

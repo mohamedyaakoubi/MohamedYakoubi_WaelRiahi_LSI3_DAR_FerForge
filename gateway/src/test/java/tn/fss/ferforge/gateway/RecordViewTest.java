@@ -93,6 +93,14 @@ class RecordViewTest {
     }
 
     @Test
+    void aFileWithNoWholeLineYetIsAnEmptyRecord() throws Exception {
+        Files.writeString(record, "");
+        assertEquals(List.of(), RecordView.completeLines(record));
+        Files.writeString(record, f.record.get(0));
+        assertEquals(List.of(), RecordView.completeLines(record));
+    }
+
+    @Test
     void wordsWhoseScoreIsNotRecordedYetAreNoProblem() {
         f.record.remove(4);
         RecordView.Snapshot s = f.snapshot();

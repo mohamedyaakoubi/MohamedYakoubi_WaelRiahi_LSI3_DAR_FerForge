@@ -42,8 +42,6 @@ final class AnchorStatus {
             status = Map.of("state", !r.problems().isEmpty() ? "problem" : r.anchorsChecked() == 0 ? "none" : "ok",
                     "topic", source.topic(), "checked", r.anchorsChecked(), "lastPosition", r.lastAnchoredPosition(),
                     "lastAt", r.lastAnchoredAt(), "problems", r.problems().size());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         } catch (Exception e) {
             status = state("unreachable");
         }

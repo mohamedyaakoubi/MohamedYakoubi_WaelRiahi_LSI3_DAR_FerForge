@@ -330,6 +330,10 @@ class GatewayEndToEndTest {
         assertTrue(page.body().contains("<title>page</title>"));
         assertEquals(Optional.of(SecurityHeaders.PAGE_POLICY), page.headers().firstValue("Content-Security-Policy"));
         assertEquals(200, get("/assets/app.js").statusCode());
+        String changed = page.headers().firstValue("Last-Modified").orElseThrow();
+        HttpResponse<String> again = http.send(to("/").header("If-Modified-Since", changed).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(304, again.statusCode(), "a reload asks whether the page changed");
+        assertEquals("", again.body());
         for (String path : List.of("/assets/", "/../outside.txt", "/..%2foutside.txt", "/%2e%2e/outside.txt", "/missing.js")) {
             String answer = raw("GET " + path + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
             assertTrue(answer.startsWith("HTTP/1.1 4"), path + ": " + answer);

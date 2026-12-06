@@ -60,8 +60,4 @@ final class RankingFeed {
     synchronized Optional<String> latest() {
         return kept.isEmpty() ? Optional.empty() : Optional.of(kept.peekLast().json());
     }
-
-    synchronized long lastSeq() {
-        return kept.isEmpty() ? 0 : kept.peekLast().seq();
-    }
 }
