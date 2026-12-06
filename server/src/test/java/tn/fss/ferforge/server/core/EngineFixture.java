@@ -34,6 +34,7 @@ final class EngineFixture implements AutoCloseable {
     Consumer<RankingEvent> publisher = published::add;
     Journal journal;
     FeedbackStore feedback;
+    DigestBook digestBook;
     Engine engine;
     long seq;
 
@@ -45,7 +46,8 @@ final class EngineFixture implements AutoCloseable {
     void start() throws IOException {
         journal = Journal.open(dir.resolve("journal.jsonl"));
         feedback = FeedbackStore.open(dir.resolve("feedback.jsonl"));
-        engine = new Engine(journal, feedback, clock, serverKeys, Codes.hash(ORGANIZER_CODE), publisher);
+        digestBook = DigestBook.open(dir.resolve("digests.jsonl"));
+        engine = new Engine(journal, feedback, digestBook, clock, serverKeys, Codes.hash(ORGANIZER_CODE), publisher);
     }
 
     void restart() throws IOException {
@@ -57,6 +59,7 @@ final class EngineFixture implements AutoCloseable {
     public void close() throws IOException {
         journal.close();
         feedback.close();
+        digestBook.close();
     }
 
     static String pub(KeyPair keys) {

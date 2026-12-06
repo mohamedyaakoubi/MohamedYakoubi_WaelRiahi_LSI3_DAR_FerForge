@@ -1,6 +1,7 @@
 package tn.fss.ferforge.server.core;
 
 import java.security.KeyPair;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -36,10 +37,16 @@ public final class Engine {
     private final Scoring scoring;
     private final Ranking ranking;
     private final RankingChoices choices;
+    private final Digests digests;
     private final OrganizerCommands commands;
 
     public Engine(Journal journal, FeedbackStore feedback, Clock clock, KeyPair serverKeys, String organizerCodeHash,
                   Consumer<RankingEvent> publisher) {
+        this(journal, feedback, DigestBook.inMemory(), clock, serverKeys, organizerCodeHash, publisher);
+    }
+
+    public Engine(Journal journal, FeedbackStore feedback, DigestBook digestBook, Clock clock, KeyPair serverKeys,
+                  String organizerCodeHash, Consumer<RankingEvent> publisher) {
         RecordWriter record = new RecordWriter(journal, clock);
         this.journal = journal;
         this.serverPublicKey = Ed25519Keys.encodePublic(serverKeys.getPublic());
@@ -48,7 +55,8 @@ public final class Engine {
         this.ranking = new Ranking(state, publisher);
         this.scoring = new Scoring(record, feedback, clock, serverKeys.getPrivate(), state, enrollment, ranking);
         this.choices = new RankingChoices(record, journal, state);
-        this.commands = new OrganizerCommands(enrollment, state, scoring, ranking, choices, clock, record);
+        this.digests = new Digests(record, journal, state, feedback, digestBook);
+        this.commands = new OrganizerCommands(enrollment, state, scoring, ranking, choices, digests, clock, record);
         replay();
     }
 
@@ -67,6 +75,20 @@ public final class Engine {
     /** The last fairness report of a round: the only one a ranking choice may cite (threat model T57). */
     public synchronized void noteFairnessReport(String roundId, String reportHash, long basedOnRecords, boolean adjustedKnown) {
         choices.noteReport(roundId, reportHash, basedOnRecords, adjustedKnown);
+    }
+
+    /** The comments a feedback digest is drafted from (design F14 b); refused for an open or unknown round. */
+    public synchronized Map<String, String> digestComments(String roundId, String teamId) {
+        return digests.input(roundId, teamId).comments();
+    }
+
+    /** How long the record is: a draft made now is valid until the team gets a new evaluation. */
+    public synchronized long recordSize() {
+        return journal.size();
+    }
+
+    public synchronized void noteDigestDraft(String roundId, String teamId, List<Map<String, String>> sentences, long basedOnRecords) {
+        digests.noteDraft(roundId, teamId, sentences, basedOnRecords);
     }
 
     public synchronized Receipt submit(SignedScore score) {
@@ -120,6 +142,7 @@ public final class Engine {
                 case "round-resumed" -> { } // informative: the time left is always computed from the opening
                 case "score" -> scoring.replay(p, e);
                 case "ranking-chosen" -> choices.replay(p);
+                case "digest-approved" -> digests.replay(p);
                 default -> throw new IllegalStateException("unknown record type " + e.type() + " at position " + e.position());
             }
         }

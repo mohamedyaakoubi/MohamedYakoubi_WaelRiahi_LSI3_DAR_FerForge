@@ -32,6 +32,8 @@ import tn.fss.ferforge.common.security.SerialFilters;
  * progress
  * fairness ROUND REPORT.json
  * choose-ranking ROUND raw|adjusted REPORT-FINGERPRINT REASON...
+ * digest ROUND TEAM                            (an AI draft of the team's comments; asks again while it is drafted)
+ * approve-digest ROUND TEAM DIGEST-FINGERPRINT
  * </pre>
  *
  * Environment: {@code FERFORGE_HOST} (default localhost), {@code FERFORGE_ORGANIZER_PROFILE}
@@ -46,7 +48,7 @@ public final class OrganizerCli {
         RmiTimeouts.install(); // calls end after a time limit instead of waiting on a dead connection
         if (args.length == 0) {
             System.err.println("commands: enroll, create-event, issue-codes, revoke-code, set-on-time, open-round, "
-                    + "extend-round, close-round, status, progress, plan, fairness, choose-ranking");
+                    + "extend-round, close-round, status, progress, plan, fairness, choose-ranking, digest, approve-digest");
             System.exit(2);
         }
         Map<String, String> env = System.getenv();
@@ -148,6 +150,17 @@ public final class OrganizerCli {
                 need(rest, 2, "fairness ROUND REPORT.json");
                 a.put("roundId", rest.get(0));
                 return new Request("fairness", a, null, Path.of(rest.get(1)));
+            }
+            case "digest" -> {
+                need(rest, 2, "digest ROUND TEAM");
+                a.put("roundId", rest.get(0));
+                a.put("teamId", rest.get(1));
+            }
+            case "approve-digest" -> {
+                need(rest, 3, "approve-digest ROUND TEAM DIGEST-FINGERPRINT");
+                a.put("roundId", rest.get(0));
+                a.put("teamId", rest.get(1));
+                a.put("digestHash", rest.get(2));
             }
             case "choose-ranking" -> {
                 need(rest, 4, "choose-ranking ROUND raw|adjusted REPORT-FINGERPRINT REASON...");

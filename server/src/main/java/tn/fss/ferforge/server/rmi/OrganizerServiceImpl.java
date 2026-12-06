@@ -6,6 +6,7 @@ import tn.fss.ferforge.common.dto.CommandResult;
 import tn.fss.ferforge.common.dto.EnrollResult;
 import tn.fss.ferforge.common.dto.SignedCommand;
 import tn.fss.ferforge.common.rmi.OrganizerService;
+import tn.fss.ferforge.server.ai.DigestService;
 import tn.fss.ferforge.server.core.Engine;
 import tn.fss.ferforge.server.fairness.FairnessService;
 
@@ -17,11 +18,17 @@ public final class OrganizerServiceImpl extends UnicastRemoteObject implements O
 
     private final transient Engine engine;
     private final transient FairnessService fairness;
+    private final transient DigestService digests;
 
     public OrganizerServiceImpl(int port, Engine engine, FairnessService fairness) throws RemoteException {
+        this(port, engine, fairness, DigestService.off());
+    }
+
+    public OrganizerServiceImpl(int port, Engine engine, FairnessService fairness, DigestService digests) throws RemoteException {
         super(port);
         this.engine = engine;
         this.fairness = fairness;
+        this.digests = digests;
     }
 
     @Override
@@ -32,7 +39,14 @@ public final class OrganizerServiceImpl extends UnicastRemoteObject implements O
     @Override
     public CommandResult run(SignedCommand command) {
         CommandResult result = engine.run(command);
-        // the engine checked the signature; the analysis is slow, so it runs outside the engine's lock
-        return result.ok() && command.name().equals("fairness") ? fairness.analyse(result.data().get("roundId")) : result;
+        // the engine checked the signature; the analysis and the AI draft are slow, so they run outside the engine's lock
+        if (!result.ok()) {
+            return result;
+        }
+        return switch (command.name()) {
+            case "fairness" -> fairness.analyse(result.data().get("roundId"));
+            case "digest" -> digests.draft(result.data().get("roundId"), result.data().get("teamId"));
+            default -> result;
+        };
     }
 }

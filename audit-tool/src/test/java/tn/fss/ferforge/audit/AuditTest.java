@@ -190,6 +190,24 @@ class AuditTest {
                         "reportHash", hash, "reason", "one harsh judge"), 9, key)));
     }
 
+    private void digest(String recordedHash, KeyPair key) {
+        String hash = "b".repeat(64);
+        add("digest-approved", Map.of("seq", 10L, "roundId", "R1", "teamId", "team-a", "digestHash", recordedHash,
+                "sentences", 2L, "command", signed("approve-digest", Map.of("roundId", "R1", "teamId", "team-a",
+                        "digestHash", hash), 10, key)));
+    }
+
+    @Test
+    void theOrganizersDigestApprovalIsVerifiedAndAnotherDigestIsFound() {
+        organizerAndJudge();
+        digest("b".repeat(64), organizer);
+        assertEquals(List.of(), Audit.check(lines, null).problems());
+        digest("c".repeat(64), organizer); // the signed command approved digest b (T74)
+        digest("b".repeat(64), Ed25519Keys.generate());
+        assertEquals(List.of("record 4: the recorded digest is not the one the organizer approved",
+                "record 5: the command of digest-approved is not signed by the organizer"), Audit.check(lines, null).problems());
+    }
+
     @Test
     void theOrganizersRankingChoiceIsVerified() {
         organizerAndJudge();

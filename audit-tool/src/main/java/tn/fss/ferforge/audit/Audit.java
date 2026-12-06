@@ -34,7 +34,8 @@ public final class Audit {
     /** The record types an organizer command writes, with that command's name. */
     private static final Map<String, String> COMMAND_OF = Map.of("event-created", "create-event", "code-issued", "issue-codes",
             "code-revoked", "revoke-code", "team-on-time", "set-on-time", "round-opened", "open-round",
-            "round-extended", "extend-round", "round-closed", "close-round", "ranking-chosen", "choose-ranking");
+            "round-extended", "extend-round", "round-closed", "close-round", "ranking-chosen", "choose-ranking",
+            "digest-approved", "approve-digest");
 
     private Audit() {}
 
@@ -128,10 +129,20 @@ public final class Audit {
             if (type.equals("ranking-chosen") && !sameChoice(p, CanonicalJson.read(command.argsJson()))) {
                 return "the recorded ranking choice is not the one the organizer signed"; // T57
             }
+            if (type.equals("digest-approved") && !sameDigest(p, CanonicalJson.read(command.argsJson()))) {
+                return "the recorded digest is not the one the organizer approved"; // T74
+            }
             return null;
         } catch (RuntimeException e) {
             return "the command of " + type + " cannot be read";
         }
+    }
+
+    /** The approval names the same round, team and digest fingerprint as the organizer's signed command. */
+    private static boolean sameDigest(Map<String, Object> recorded, Map<String, Object> signed) {
+        return java.util.Objects.equals(recorded.get("roundId"), signed.get("roundId"))
+                && java.util.Objects.equals(recorded.get("teamId"), signed.get("teamId"))
+                && java.util.Objects.equals(recorded.get("digestHash"), signed.get("digestHash"));
     }
 
     private static boolean sameChoice(Map<String, Object> recorded, Map<String, Object> signed) {
