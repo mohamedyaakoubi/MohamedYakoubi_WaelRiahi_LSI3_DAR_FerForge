@@ -103,6 +103,7 @@ final class OrganizerCommands {
                 case "progress" -> progress();
                 case "plan" -> plan(args);
                 case "fairness" -> fairness(args);
+                case "summary" -> fairness(args); // the same check: a known round
                 case "choose-ranking" -> chooseRanking(args, command.seq());
                 case "digest" -> digest(args);
                 case "approve-digest" -> approveDigest(args, command.seq());

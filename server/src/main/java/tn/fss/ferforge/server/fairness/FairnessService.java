@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
@@ -108,6 +109,12 @@ public final class FairnessService {
         synchronized (this) {
             return key.equals(keys.get(roundId)) && results.containsKey(roundId) ? results.get(roundId) : working(roundId);
         }
+    }
+
+    /** The last finished report of a round, as the organizer got it (for the AI summary, design F14 c). */
+    public synchronized Optional<String> lastReport(String roundId) {
+        CommandResult r = results.get(roundId);
+        return r != null && r.ok() && r.data().containsKey("report") ? Optional.of(r.data().get("report")) : Optional.empty();
     }
 
     /** Tells the organizer's tool to send the same command again. */
