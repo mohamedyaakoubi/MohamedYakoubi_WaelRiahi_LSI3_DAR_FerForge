@@ -120,6 +120,16 @@ java -jar audit-tool/target/ferforge-audit.jar data/journal.jsonl [data/feedback
 
 It recomputes every fingerprint and stops at the first record that does not match, checks each score against the key its judge enrolled with and each organizer action against the organizer's key, and, with the comments file, each comment against the fingerprint its judge signed. It ends with `problems: none` and exit code 0, or lists the problems and exits with 1.
 
+### Restore after a lost disk
+
+The server copies the record and the comments to Neon after each receipt. To rebuild an event's files from that copy into an empty folder:
+
+```
+FERFORGE_OFFSITE_URL=... FERFORGE_OFFSITE_EVENT=s5-demo java -cp server/target/ferforge-server.jar tn.fss.ferforge.server.offsite.RestoreCli data/restored
+```
+
+It checks the whole chain and every comment before writing anything, never writes into a folder that already holds a record, and prints how many records it restored and the head fingerprint, to compare with the audit of the last copy you trust. Start the server on that folder with the same receipt key, kept outside the disk, and the judges' apps accept it.
+
 ### Server settings
 
 | Variable | Default | Meaning |
@@ -130,6 +140,8 @@ It recomputes every fingerprint and stops at the first record that does not matc
 | `FERFORGE_OBJECT_PORT` | `1100` | The remote services |
 | `FERFORGE_BROKER_BIND` | `tcp://0.0.0.0:61616` | The JMS broker |
 | `FERFORGE_PRESENCE_BIND` | `0.0.0.0:9876` | The UDP port of the judges' heartbeats |
+| `FERFORGE_OFFSITE_URL` | none (copy off) | The off-site copy's PostgreSQL address (Neon), `postgresql://user:password@host/database`; a secret, never logged; TLS with the certificate checked |
+| `FERFORGE_OFFSITE_EVENT` | the data folder's name | The name of this event's rows in the copy |
 | `FERFORGE_RMI_HOSTNAME` | chosen by Java | The address written into RMI stubs, which clients call back; on the cloud machine, its private-network address |
 
 ## Deployment

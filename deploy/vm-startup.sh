@@ -30,6 +30,12 @@ EVENT_FOLDER=$(meta ferforge-event-folder)
 case "$EVENT_FOLDER" in
   "" | *[!a-z0-9-]*) EVENT_FOLDER=event ;;
 esac
+# Slice S5, both optional and secret (never printed): the address of the off-site copy (Neon), and
+# the receipt key made once on the organizer's laptop, so a machine rebuilt after a lost disk keeps
+# the key every judge's app has pinned (threat model T33, failure rows 4i).
+OFFSITE_URL=$(meta ferforge-offsite-url)
+SERVER_KEY=$(meta ferforge-server-key)
+SERVER_KEY_PUBLIC=$(meta ferforge-server-key-public)
 
 if [ -n "$IMAGE" ]; then
   # Registry login with the machine account's short-lived token from the metadata server (no key
@@ -42,6 +48,14 @@ if [ -n "$IMAGE" ]; then
   docker pull "$IMAGE"
   docker rm -f ferforge-server >/dev/null 2>&1 || true
   mkdir -p /var/lib/ferforge && chown 10001 /var/lib/ferforge
+  KEY_DIR="/var/lib/ferforge/$EVENT_FOLDER"
+  if [ -n "$SERVER_KEY" ] && [ -n "$SERVER_KEY_PUBLIC" ] && [ ! -f "$KEY_DIR/server-key.pk8" ]; then
+    mkdir -p "$KEY_DIR"
+    (umask 077 && printf '%s' "$SERVER_KEY" > "$KEY_DIR/server-key.pk8")
+    printf '%s' "$SERVER_KEY_PUBLIC" > "$KEY_DIR/server-key.pub"
+    chown -R 10001 "$KEY_DIR"
+  fi
+  unset SERVER_KEY
   # Ports are published on the private-network address only; the cloud firewall also blocks them.
   docker run -d --name ferforge-server --restart unless-stopped \
     -p "$TS_IP:1099:1099" -p "$TS_IP:1100:1100" -p "$TS_IP:61616:61616" -p "$TS_IP:9876:9876/udp" \
@@ -49,6 +63,7 @@ if [ -n "$IMAGE" ]; then
     -e FERFORGE_DATA="/data/$EVENT_FOLDER" \
     -e FERFORGE_RMI_HOSTNAME="$TS_IP" \
     -e FERFORGE_ORGANIZER_CODE="$ORGANIZER_CODE" \
+    -e FERFORGE_OFFSITE_URL="$OFFSITE_URL" \
     "$IMAGE"
   # The server's start line (ports, record size, key fingerprint; never a code) goes to the serial
   # console: wait for it, up to two minutes, instead of guessing how long the start takes.
