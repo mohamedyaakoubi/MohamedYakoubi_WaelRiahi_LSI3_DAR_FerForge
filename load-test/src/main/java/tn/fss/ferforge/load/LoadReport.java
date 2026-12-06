@@ -54,6 +54,7 @@ final class LoadReport {
         Map<String, Long> firstPresent = new HashMap<>();
         Map<String, Long> dropped = new TreeMap<>();
         List<Double> toReceipt = new ArrayList<>();
+        List<Double> callOnly = new ArrayList<>();
         List<EventLog.Line> receipts = new ArrayList<>();
         int sent = 0;
         Map<String, Integer> refusals = new TreeMap<>();
@@ -72,6 +73,7 @@ final class LoadReport {
                     toReceipt.add(Double.parseDouble(l.value()));
                     receiptMicrosByPosition.put(Long.parseLong(l.key()), l.micros());
                 }
+                case EventLog.CALL -> callOnly.add(Double.parseDouble(l.value()));
                 case EventLog.REFUSED -> refusals.merge(l.value(), 1, Integer::sum);
                 case EventLog.ERROR -> errors.merge(l.key() + " " + l.value(), 1, Integer::sum);
                 case EventLog.RANKING -> jmsArrival.merge(l.source() + "#" + l.key(), l.micros(), Math::min);
@@ -97,6 +99,7 @@ final class LoadReport {
         out.add(String.format(Locale.ROOT, "evaluations: %d sent, %d accepted, %d refused%s, %d errors%s", sent,
                 receipts.size(), refused, counts(refusals), errorCount, counts(errors)));
         out.add("send to receipt ms: " + Stats.of(toReceipt).summary());
+        out.add("submit call alone (RMI) ms: " + Stats.of(callOnly).summary());
 
         List<Double> receiptToJms = new ArrayList<>();
         List<Double> sendToJms = new ArrayList<>();

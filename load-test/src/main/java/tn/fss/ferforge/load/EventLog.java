@@ -23,6 +23,7 @@ final class EventLog implements AutoCloseable {
 
     static final String SEND = "send";          // who=judge, key=team
     static final String RECEIPT = "receipt";    // who=judge, key=record position, value=send-to-receipt ms
+    static final String CALL = "call";          // who=judge, key=record position, value=the submit call alone, ms
     static final String REFUSED = "refused";    // who=judge, key=team, value=reason
     static final String ERROR = "error";        // who=judge or viewer, key=step, value=exception class
     static final String RANKING = "ranking";    // who=jms, key=ranking number (record position + 1)

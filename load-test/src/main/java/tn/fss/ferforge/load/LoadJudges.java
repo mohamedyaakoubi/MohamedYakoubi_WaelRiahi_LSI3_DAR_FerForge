@@ -116,7 +116,9 @@ final class LoadJudges {
                     JudgeClient.SendResult sent = client.send(team.id(), evaluation.marks(), evaluation.words());
                     double millis = (System.nanoTime() - start) / 1e6;
                     if (sent.receipt().accepted() && sent.receiptVerified()) {
-                        log.add(EventLog.RECEIPT, judge.id(), String.valueOf(sent.receipt().position()), String.format(java.util.Locale.ROOT, "%.2f", millis));
+                        String position = String.valueOf(sent.receipt().position());
+                        log.add(EventLog.RECEIPT, judge.id(), position, String.format(java.util.Locale.ROOT, "%.2f", millis));
+                        log.add(EventLog.CALL, judge.id(), position, String.valueOf(sent.roundTripMillis()));
                     } else {
                         log.add(EventLog.REFUSED, judge.id(), team.id(),
                                 sent.receipt().accepted() ? "receipt not verified" : sent.receipt().reason());

@@ -19,10 +19,12 @@ class LoadReportTest {
             line(1_500, "judges-1", EventLog.PRESENCE, "judge-01", "online", "0"),
             line(10_000, "judges-1", EventLog.SEND, "judge-01", "team-a", ""),
             line(10_040, "judges-1", EventLog.RECEIPT, "judge-01", "5", "40.0"),
+            line(10_040, "judges-1", EventLog.CALL, "judge-01", "5", "31"),
             line(10_060, "judges-1", EventLog.RANKING, "jms", "6", ""),
             // judges process 2: judge-02 sends one (position 7) whose ranking never comes, and one refused
             line(20_000, "judges-2", EventLog.SEND, "judge-02", "team-a", ""),
             line(20_080, "judges-2", EventLog.RECEIPT, "judge-02", "7", "80.0"),
+            line(20_080, "judges-2", EventLog.CALL, "judge-02", "7", "70"),
             line(20_100, "judges-2", EventLog.REFUSED, "judge-02", "team-b", "round closed"),
             line(20_200, "judges-2", EventLog.ERROR, "judge-02", "send", "ConnectException"),
             line(25_000, "judges-2", EventLog.DROPPED, "server", "too many from one address", "3"),
@@ -46,6 +48,7 @@ class LoadReportTest {
     void scoreToRankingDelaysJoinEachReceiptToTheRankingOfItsOwnProcess() {
         List<String> report = LoadReport.summarize(RUN, List.of());
         assertEquals("send to receipt ms: median 40.0, p95 80.0, max 80.0 (n=2)", find(report, "send to receipt"));
+        assertEquals("submit call alone (RMI) ms: median 31.0, p95 70.0, max 70.0 (n=2)", find(report, "submit call alone"));
         assertEquals("receipt to ranking (JMS) ms: median 20.0, p95 20.0, max 20.0 (n=1)", find(report, "receipt to ranking (JMS)"));
         assertEquals("send to ranking (JMS) ms: median 60.0, p95 60.0, max 60.0 (n=1)", find(report, "send to ranking (JMS)"));
         assertEquals("rankings missing (JMS): 1 of 2", find(report, "rankings missing (JMS)"));
