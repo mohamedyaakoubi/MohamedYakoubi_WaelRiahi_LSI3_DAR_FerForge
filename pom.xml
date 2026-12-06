@@ -20,6 +20,7 @@
         <module>judge-bot</module>
         <module>organizer-app</module>
         <module>organizer-console</module>
+        <module>audit-tool</module>
     </modules>
 
     <properties>

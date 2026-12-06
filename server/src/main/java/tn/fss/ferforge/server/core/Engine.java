@@ -46,7 +46,7 @@ public final class Engine {
         this.state = new EventState(record, clock);
         this.ranking = new Ranking(state, publisher);
         this.scoring = new Scoring(record, feedback, clock, serverKeys.getPrivate(), state, enrollment, ranking);
-        this.commands = new OrganizerCommands(enrollment, state, scoring, ranking, clock);
+        this.commands = new OrganizerCommands(enrollment, state, scoring, ranking, clock, record);
         replay();
     }
 

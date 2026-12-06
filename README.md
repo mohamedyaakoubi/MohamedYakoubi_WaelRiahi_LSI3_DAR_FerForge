@@ -35,11 +35,11 @@ You need JDK 25 (for example Eclipse Temurin 25). The Maven wrapper downloads th
 ./mvnw verify          # Windows: mvnw.cmd verify
 ```
 
-This builds the eight modules and runs every test, including one test that starts the whole skeleton (registry, server, broker) in one JVM. Mutation testing, which checks that the tests catch planted faults, runs after an install:
+This builds the nine modules and runs every test, including one test that starts the whole skeleton (registry, server, broker) in one JVM. Mutation testing, which checks that the tests catch planted faults, runs after an install:
 
 ```
 ./mvnw install
-./mvnw -pl common,messaging,server,judge-app org.pitest:pitest-maven:mutationCoverage
+./mvnw -pl common,messaging,server,judge-app,audit-tool org.pitest:pitest-maven:mutationCoverage
 ```
 
 | Module | What it is |
@@ -49,6 +49,7 @@ This builds the eight modules and runs every test, including one test that start
 | `server` | The score server: enrollment, organizer commands, rounds, scoring and peer-review rules, the hash-chained record, RMI and JNDI, the embedded broker, presence over UDP |
 | `organizer-app` | The organizer's command-line tool: event, codes, rounds, status, progress |
 | `organizer-console` | The organizer's window (JavaFX): who is here, what each judge still owes, the round's controls |
+| `audit-tool` | Checks a copy of the record anyone may hold: the chain, the judges' and the organizer's signatures, the comments |
 | `judge-app` | The judge's window (JavaFX), built from the round's grid; its outbox and its heartbeats |
 | `projector-app` | The room's live ranking (JavaFX) |
 | `judge-bot` | A judge without a window, for delay measurements and load tests |
@@ -108,6 +109,16 @@ To use another computer, set `FERFORGE_HOST` to the server's address before star
 | `progress` | For each judge, the evaluations done out of those owed in the current round (a reviewer's own team is not owed) |
 
 Every command is signed with the organizer's key (kept in `~/.ferforge/organizer.properties`) and numbered; the server accepts a number only once.
+
+### Audit the record
+
+Anyone with a copy of the record can check it, with no secret and no server:
+
+```
+java -jar audit-tool/target/ferforge-audit.jar data/journal.jsonl [data/feedback.jsonl]
+```
+
+It recomputes every fingerprint and stops at the first record that does not match, checks each score against the key its judge enrolled with and each organizer action against the organizer's key, and, with the comments file, each comment against the fingerprint its judge signed. It ends with `problems: none` and exit code 0, or lists the problems and exits with 1.
 
 ### Server settings
 

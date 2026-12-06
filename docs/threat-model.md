@@ -74,6 +74,12 @@ Honest judge; dishonest judge (wants to change, add or late-submit scores); team
 | T40 | D | A flood of UDP packets on the presence port eats the server's time. | The port listens on the private network only. A packet over 512 bytes, or from an unknown judge, is dropped before any signature check; each address may send at most 5 packets a second. | `HeartbeatTest`, `PresenceListenerTest` (S4) |
 | T41 | I | Presence shows who judges, to people who should not know. | Judge ids are pseudonyms chosen by the organizer; presence travels only on the private network (JMS) to the organizer's console and is never written to the record. | Design section 11 (S4) |
 | T42 | E | Someone other than the organizer uses the console to open, extend or close a round. | The console signs every command with the organizer's key from its owner-only file, as the command-line tool does; the server refuses any other signature (T15). The console has no command path of its own: it sends through the same `OrganizerClient`. | `OrganizerTest`, `OrganizerClientTest` (S2) |
+| T43 | T | Someone edits the record on the server's disk, or in the off-site copy, to change a mark or remove an evaluation. | Each record holds the fingerprint of the one before; the audit tool recomputes every fingerprint and names the first record that does not match. The server refuses to start on such a record (T4), and a restore checks the chain before writing anything. | `RecordChainTest`, `AuditTest`, `RestoreTest` (S5) |
+| T44 | R | The organizer denies having opened, extended or closed a round, or issued a code. | From S5 each record made by an organizer command carries that command: name, arguments, number and the organizer's signature. The audit checks it against the organizer's key, itself in the record. Records written before S5 have no signature and the audit says so. | `AuditTest`, `OrganizerTest` (S5) |
+| T45 | S | Someone with the server's disk adds a score in a judge's name and rebuilds the chain after it. | Every score carries the judge's signature, made on the judge's laptop with a key the server never holds; the audit checks it against the key in the judge's enrollment record. Rebuilding the whole chain with a forged enrollment is visible only against an outside copy of an earlier fingerprint: the ledger anchors of slice S6. | `AuditTest` (S5), anchors (S6) |
+| T46 | I | The off-site copy leaks comments or codes. | Codes are never in the record (only their fingerprints). Comments are copied to Neon because a restore needs them; the connection uses TLS with the certificate checked, the database address and password come only from the machine's settings and are never logged, and the Neon project is private. | `OffsiteConfigTest` (S5), design section 11 |
+| T47 | D | Neon is slow or down and holds up the judges. | The copy happens after the receipt, on a thread of its own; a failed copy is tried again later and the live path never waits for it. | `OffsiteCopyTest` (S5) |
+| T48 | T | A restore brings back a copy that was changed, or cut short. | The restore checks the chain and every comment's fingerprint before it writes a file, refuses to write into a folder that already holds a record, and prints the head fingerprint and the number of records, to compare with the last known head (and with the ledger from S6). | `RestoreTest` (S5) |
 
 ## 4b. Failure rows (slice S1)
 
@@ -154,6 +160,25 @@ Read from the OWASP ASVS repository, `5.0/en` (chapters V2, V6, V8). Level 1 and
 - v5.0.0-11.6.1 (approved signature algorithms): heartbeats are signed with Ed25519, like evaluations.
 - v5.0.0-16.3.3 (attempts to bypass security controls are logged): dropped heartbeats are counted by reason and shown to the organizer.
 - v5.0.0-8.2.1 (function-level access): every console action is a command signed by the organizer (T15, T42).
+
+## 4i. Failure rows (slice S5)
+
+| Failure | Effect without a defence | Defence | Verified by |
+|---|---|---|---|
+| Neon cannot be reached | The copy falls behind | The copier tries again, waiting longer each time up to 60 s, and starts from the last position Neon holds; the server keeps working | `OffsiteCopyTest` |
+| The copy is cut in the middle (network, restart) | Half a batch in Neon | Each batch is one transaction; after a restart the copier reads the highest position Neon holds and goes on from there | `OffsiteCopyTest` |
+| A batch is sent twice | Duplicate records in the copy | The position is the key; a record already there is skipped, and a stored record whose fingerprint differs stops the copy with an alarm | `OffsiteCopyTest` |
+| The machine's disk is lost | The record and the comments are gone | The restore rebuilds both files from Neon, checked, into a new folder; the server starts from them with the same receipt key, kept outside the disk | `RestoreTest`, performed restore |
+| The receipt key is lost with the disk | Every judge's app refuses the restored server (its key is pinned, T33) | The key is created once on the organizer's laptop and given to the machine through its settings, never through Neon | performed restore |
+| The record and the copy disagree | Two versions of the event | The audit runs on both and compares the head fingerprints | performed restore |
+
+## 4j. ASVS 5.0.0 requirements checked in slice S5
+
+- v5.0.0-12.3.1 and 12.3.2 (TLS for outbound connections, certificates validated): the copy to Neon uses TLS with `sslmode=verify-full`.
+- v5.0.0-13.3.2 (least privilege for secrets): the database address and password live in the machine's settings, read once, never logged; the Neon role owns only this project's database.
+- v5.0.0-14.2.4 (controls around sensitive data as defined): design section 11 lists the off-site copy; codes never leave the server, comments are copied over TLS only.
+- v5.0.0-16.4.2 (records protected from modification): hash chain, signatures and the audit tool.
+- v5.0.0-16.5.2 and 16.5.3 (keep working when an outside resource fails, never fail open): Neon is off the live path; a restore refuses anything that does not verify.
 
 ## 5. ASVS 5.0.0 chapters in scope
 
