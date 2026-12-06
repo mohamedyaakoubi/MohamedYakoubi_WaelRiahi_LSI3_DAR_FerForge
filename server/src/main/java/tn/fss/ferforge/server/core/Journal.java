@@ -8,21 +8,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import tn.fss.ferforge.common.crypto.Fingerprints;
-import tn.fss.ferforge.common.json.CanonicalJson;
+import tn.fss.ferforge.common.record.RecordChain;
 
 /**
- * The append-only, hash-chained record (design section 4, F10). One JSON line per record. Each
- * record's fingerprint is the SHA-256 of the canonical JSON of its position, type, payload, server
- * time and the previous fingerprint. A record is flushed to disk before {@link #append} returns, and
- * the whole chain is checked when the file is opened (threat model T4).
+ * The append-only, hash-chained record (design section 4, F10). One JSON line per record, chained
+ * by the rule in {@link RecordChain}, which the audit tool and the restore share. A record is
+ * flushed to disk before {@link #append} returns, and the whole chain is checked when the file is
+ * opened (threat model T4, T43).
  */
 public final class Journal implements AutoCloseable {
 
-    public static final String GENESIS = "0".repeat(64);
+    public static final String GENESIS = RecordChain.GENESIS;
 
     public record Entry(long position, String type, Map<String, Object> payload, long serverMillis,
                         String prevHash, String hash) {}
@@ -43,23 +41,8 @@ public final class Journal implements AutoCloseable {
     public static Journal open(Path file) throws IOException {
         List<Entry> entries = new ArrayList<>();
         if (Files.exists(file)) {
-            String prev = GENESIS;
-            long position = 0;
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                if (line.isBlank()) {
-                    continue;
-                }
-                Entry entry = parse(line);
-                if (entry.position() != position || !entry.prevHash().equals(prev)) {
-                    throw new IllegalStateException("record " + position + " does not follow record " + (position - 1));
-                }
-                if (!hashOf(entry.position(), entry.type(), entry.payload(), entry.serverMillis(), entry.prevHash())
-                        .equals(entry.hash())) {
-                    throw new IllegalStateException("record " + position + " does not match its fingerprint");
-                }
-                entries.add(entry);
-                prev = entry.hash();
-                position++;
+            for (RecordChain.Link link : RecordChain.verify(Files.readAllLines(file, StandardCharsets.UTF_8))) {
+                entries.add(new Entry(link.position(), link.type(), link.payload(), link.serverMillis(), link.prevHash(), link.hash()));
             }
         }
         FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
@@ -73,17 +56,15 @@ public final class Journal implements AutoCloseable {
         }
         long position = entries.size();
         String prev = entries.isEmpty() ? GENESIS : entries.get(entries.size() - 1).hash();
-        String hash = hashOf(position, type, payload, serverMillis, prev);
-        Entry entry = new Entry(position, type, Map.copyOf(payload), serverMillis, prev, hash);
-        Map<String, Object> line = new LinkedHashMap<>(body(position, type, payload, serverMillis, prev));
-        line.put("hash", hash);
+        RecordChain.Link link = RecordChain.link(position, type, payload, serverMillis, prev);
         try {
-            channel.write(ByteBuffer.wrap((CanonicalJson.write(line) + "\n").getBytes(StandardCharsets.UTF_8)));
+            channel.write(ByteBuffer.wrap((RecordChain.line(link) + "\n").getBytes(StandardCharsets.UTF_8)));
             channel.force(true);
         } catch (IOException e) {
             broken = true;
             throw new IllegalStateException("could not write the record to disk", e);
         }
+        Entry entry = new Entry(position, type, link.payload(), serverMillis, prev, link.hash());
         entries.add(entry);
         return entry;
     }
@@ -100,26 +81,20 @@ public final class Journal implements AutoCloseable {
         return List.copyOf(entries);
     }
 
+    /** The records from {@code position} on, at most {@code most} (for the off-site copy). */
+    public synchronized List<Entry> from(long position, int most) {
+        int start = (int) Math.min(Math.max(position, 0), entries.size());
+        return List.copyOf(entries.subList(start, Math.min(entries.size(), start + most)));
+    }
+
+    /** The exact line of a record, as written to the file. */
+    public static String line(Entry entry) {
+        return RecordChain.line(new RecordChain.Link(entry.position(), entry.type(), entry.payload(), entry.serverMillis(),
+                entry.prevHash(), entry.hash()));
+    }
+
     @Override
     public synchronized void close() throws IOException {
         channel.close();
-    }
-
-    static String hashOf(long position, String type, Map<String, Object> payload, long serverMillis, String prev) {
-        return Fingerprints.sha256Hex(CanonicalJson.bytes(body(position, type, payload, serverMillis, prev)));
-    }
-
-    private static Map<String, Object> body(long position, String type, Map<String, Object> payload, long serverMillis,
-                                            String prev) {
-        return Map.of("position", position, "type", type, "payload", payload, "serverMillis", serverMillis,
-                "prev", prev);
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Entry parse(String line) {
-        Map<String, Object> map = CanonicalJson.read(line);
-        return new Entry(((Number) map.get("position")).longValue(), (String) map.get("type"),
-                (Map<String, Object>) map.get("payload"), ((Number) map.get("serverMillis")).longValue(),
-                (String) map.get("prev"), (String) map.get("hash"));
     }
 }
