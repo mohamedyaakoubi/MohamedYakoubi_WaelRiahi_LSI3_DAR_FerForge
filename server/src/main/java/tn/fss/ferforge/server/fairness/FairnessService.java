@@ -66,7 +66,7 @@ public final class FairnessService {
     }
 
     public static FairnessService through(InetSocketAddress bridge, Journal journal, Engine engine) {
-        // one analysis at a time, and none waiting: the organizer sends the command again
+        // one analysis at a time, and none waiting: the organizer's tool sends the command again
         Executor one = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new SynchronousQueue<>(),
                 Thread.ofPlatform().name("fairness").daemon().factory());
         return new FairnessService(journal::entries, new BridgeClient(bridge, LIMIT, MAX_BYTES)::analyse, engine::noteFairnessReport, one);
@@ -104,7 +104,9 @@ public final class FairnessService {
             synchronized (this) {
                 running.remove(roundId);
             }
-            return CommandResult.refused("fairness analysis: another analysis is running; try again when it is done");
+            // the one analysis thread is still busy (or has just finished and not yet taken new work):
+            // nothing was started, so the organizer's tool sends the command again
+            return working(roundId);
         }
         synchronized (this) {
             return key.equals(keys.get(roundId)) && results.containsKey(roundId) ? results.get(roundId) : working(roundId);

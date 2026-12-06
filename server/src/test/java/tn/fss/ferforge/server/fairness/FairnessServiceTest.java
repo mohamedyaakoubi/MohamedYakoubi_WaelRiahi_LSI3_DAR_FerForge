@@ -115,14 +115,25 @@ class FairnessServiceTest {
     }
 
     @Test
-    void whileAnotherAnalysisRunsTheCommandIsRefusedAndCanBeSentAgain() {
+    void whileTheAnalysisThreadIsBusyTheCommandSaysWorkingAndCanBeSentAgain() {
         FairnessService busy = new FairnessService(FairnessServiceTest::record, request -> report(), (round, hash, records, adjusted) -> { },
                 task -> {
                     throw new java.util.concurrent.RejectedExecutionException();
                 });
-        assertEquals("fairness analysis: another analysis is running; try again when it is done", busy.analyse("R1").message());
-        assertEquals("fairness analysis: another analysis is running; try again when it is done", busy.analyse("R1").message(),
-                "a refused start does not leave the round marked as running");
+        assertEquals(FairnessService.working("R1"), busy.analyse("R1"), "busy is not a failure: the tool asks again");
+        java.util.List<Runnable> later = new java.util.ArrayList<>();
+        boolean[] full = {true};
+        FairnessService freed = new FairnessService(FairnessServiceTest::record, request -> report(), (round, hash, records, adjusted) -> { },
+                task -> {
+                    if (full[0]) {
+                        throw new java.util.concurrent.RejectedExecutionException();
+                    }
+                    later.add(task);
+                });
+        assertEquals(FairnessService.working("R1"), freed.analyse("R1"));
+        full[0] = false;
+        assertEquals(FairnessService.working("R1"), freed.analyse("R1"), "a turned-away start left nothing marked as running");
+        assertEquals(1, later.size(), "the next try starts the analysis");
     }
 
     @Test
