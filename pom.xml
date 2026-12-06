@@ -43,6 +43,9 @@
         <!-- pgJDBC 42.7.15 is a security release (jdbc.postgresql.org, read 2026-12-06). -->
         <postgresql.version>42.7.15</postgresql.version>
         <embedded-postgres.version>2.2.3</embedded-postgres.version>
+        <!-- hiero-sdk-java 2.79.0 and the gRPC version its release notes bump to (read 2026-12-06). -->
+        <hedera-sdk.version>2.79.0</hedera-sdk.version>
+        <grpc.version>1.84.2</grpc.version>
         <pitest.version>1.30.2</pitest.version>
         <pitest-junit5.version>1.2.3</pitest-junit5.version>
 
@@ -78,6 +81,16 @@
                 <groupId>org.slf4j</groupId>
                 <artifactId>slf4j-simple</artifactId>
                 <version>${slf4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.hedera.hashgraph</groupId>
+                <artifactId>sdk</artifactId>
+                <version>${hedera-sdk.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.grpc</groupId>
+                <artifactId>grpc-netty-shaded</artifactId>
+                <version>${grpc.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.postgresql</groupId>

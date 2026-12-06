@@ -82,4 +82,23 @@ class ServerConfigTest {
                 "FERFORGE_ORGANIZER_CODE", CODE, "FERFORGE_OFFSITE_URL", "http://u:pw-canary-77@h/d")));
         assertFalse(e.getMessage().contains("pw-canary-77"));
     }
+
+    @Test
+    void anchoringIsOnOnlyWithAllFourSettingsAndNeverPrintsItsKeys() {
+        assertTrue(ServerConfig.fromEnvironment(Map.of("FERFORGE_ORGANIZER_CODE", CODE)).anchor().isEmpty());
+        ServerConfig on = ServerConfig.fromEnvironment(Map.of("FERFORGE_ORGANIZER_CODE", CODE, "FERFORGE_DATA", "/data/s6-demo",
+                "FERFORGE_HEDERA_OPERATOR_ID", "0.0.1234", "FERFORGE_HEDERA_OPERATOR_KEY", "op-key-canary-31",
+                "FERFORGE_HEDERA_TOPIC", "0.0.5678", "FERFORGE_HEDERA_SUBMIT_KEY", "submit-key-canary-32"));
+        assertEquals("0.0.5678", on.anchor().orElseThrow().topic());
+        assertEquals("s6-demo", on.anchor().orElseThrow().event());
+        assertFalse(on.toString().contains("op-key-canary-31") || on.toString().contains("submit-key-canary-32"));
+        assertEquals("anchors on the testnet topic 0.0.5678 paid by 0.0.1234, event s6-demo", on.anchor().orElseThrow().toString());
+    }
+
+    @Test
+    void someButNotAllAnchorSettingsStopTheStart() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ServerConfig.fromEnvironment(Map.of(
+                "FERFORGE_ORGANIZER_CODE", CODE, "FERFORGE_HEDERA_TOPIC", "0.0.5678")));
+        assertTrue(e.getMessage().startsWith("anchoring needs all of"));
+    }
 }

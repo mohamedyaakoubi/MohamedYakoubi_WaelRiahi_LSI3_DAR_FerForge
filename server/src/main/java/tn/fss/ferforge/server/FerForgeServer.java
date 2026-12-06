@@ -22,6 +22,8 @@ import tn.fss.ferforge.server.core.FeedbackStore;
 import tn.fss.ferforge.server.core.Journal;
 import tn.fss.ferforge.server.core.ServerKeys;
 import tn.fss.ferforge.server.presence.PresenceService;
+import tn.fss.ferforge.server.anchor.AnchorWorker;
+import tn.fss.ferforge.server.anchor.HederaAnchorSender;
 import tn.fss.ferforge.server.offsite.JdbcOffsiteStore;
 import tn.fss.ferforge.server.offsite.OffsiteCopy;
 import tn.fss.ferforge.server.rmi.OrganizerServiceImpl;
@@ -47,12 +49,13 @@ public final class FerForgeServer implements AutoCloseable {
     private final OrganizerServiceImpl organizerService;
     private final PresenceService presence;
     private final OffsiteCopy offsite; // null when the copy is off
+    private final AnchorWorker anchors; // null when anchoring is off
     private final String brokerUrl;
     private final int registryPort;
 
     private FerForgeServer(BrokerService broker, EventPublisher publisher, Journal journal, FeedbackStore feedback,
                            Registry registry, ScoreServiceImpl scoreService, OrganizerServiceImpl organizerService,
-                           PresenceService presence, OffsiteCopy offsite, String brokerUrl, int registryPort) {
+                           PresenceService presence, OffsiteCopy offsite, AnchorWorker anchors, String brokerUrl, int registryPort) {
         this.broker = broker;
         this.publisher = publisher;
         this.journal = journal;
@@ -62,6 +65,7 @@ public final class FerForgeServer implements AutoCloseable {
         this.organizerService = organizerService;
         this.presence = presence;
         this.offsite = offsite;
+        this.anchors = anchors;
         this.brokerUrl = brokerUrl;
         this.registryPort = registryPort;
     }
@@ -97,6 +101,9 @@ public final class FerForgeServer implements AutoCloseable {
                 });
         // the off-site copy runs after the receipts, on its own thread (N3, threat model T47)
         OffsiteCopy offsite = config.offsite().map(o -> OffsiteCopy.start(journal, feedback, new JdbcOffsiteStore(o))).orElse(null);
+        // anchors on the Hedera testnet, also after the receipts (F11, threat model T50, T52)
+        AnchorWorker anchors = config.anchor().map(a -> AnchorWorker.start(journal, a.event(),
+                HederaAnchorSender.testnet(a.operatorId(), a.operatorKey(), a.topic(), a.submitKey()))).orElse(null);
         ScoreServiceImpl scoreService = new ScoreServiceImpl(config.objectPort(), engine);
         OrganizerServiceImpl organizerService = new OrganizerServiceImpl(config.objectPort(), engine);
 
@@ -108,12 +115,13 @@ public final class FerForgeServer implements AutoCloseable {
         context.close();
 
         System.out.printf("Fer forge server ready: RMI registry port %d, service port %d, broker %s, presence port %d, "
-                        + "record has %d entries, off-site copy %s, server key fingerprint %s%n",
+                        + "record has %d entries, off-site copy %s, anchors %s, server key fingerprint %s%n",
                 registryPort, config.objectPort(), brokerUrl, presence.port(), journal.size(),
                 config.offsite().map(o -> "on (event " + o.event() + ")").orElse("off"),
+                config.anchor().map(a -> "on (testnet topic " + a.topic() + ")").orElse("off"),
                 Fingerprints.sha256Hex(serverKeys.getPublic().getEncoded()).substring(0, 16));
         return new FerForgeServer(broker, publisher, journal, feedback, registry, scoreService, organizerService,
-                presence, offsite, brokerUrl, registryPort);
+                presence, offsite, anchors, brokerUrl, registryPort);
     }
 
     /** JNDI over the RMI registry, as in the course's TP5. */
@@ -140,6 +148,9 @@ public final class FerForgeServer implements AutoCloseable {
     public void close() throws Exception {
         if (offsite != null) {
             offsite.close();
+        }
+        if (anchors != null) {
+            anchors.close();
         }
         presence.close();
         UnicastRemoteObject.unexportObject(scoreService, true);

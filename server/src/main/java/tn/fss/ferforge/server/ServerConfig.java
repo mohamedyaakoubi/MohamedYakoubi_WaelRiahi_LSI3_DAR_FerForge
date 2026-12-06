@@ -1,6 +1,7 @@
 package tn.fss.ferforge.server;
 
 import java.util.Optional;
+import tn.fss.ferforge.server.anchor.AnchorSettings;
 import tn.fss.ferforge.server.offsite.OffsiteConfig;
 
 import java.net.InetSocketAddress;
@@ -17,7 +18,7 @@ import tn.fss.ferforge.server.core.Codes;
  * folder's name.
  */
 public record ServerConfig(Path dataDir, int registryPort, int objectPort, String brokerBind, String presenceBind,
-                           String organizerCodeHash, Optional<OffsiteConfig> offsite) {
+                           String organizerCodeHash, Optional<OffsiteConfig> offsite, Optional<AnchorSettings> anchor) {
 
     public static ServerConfig fromEnvironment(Map<String, String> env) {
         String code = env.getOrDefault("FERFORGE_ORGANIZER_CODE", "");
@@ -30,6 +31,8 @@ public record ServerConfig(Path dataDir, int registryPort, int objectPort, Strin
         Optional<OffsiteConfig> offsite = offsiteUrl.isEmpty() ? Optional.empty()
                 : Optional.of(OffsiteConfig.parse(offsiteUrl, env.getOrDefault("FERFORGE_OFFSITE_EVENT",
                         String.valueOf(dataDir.toAbsolutePath().normalize().getFileName()))));
+        String event = String.valueOf(dataDir.toAbsolutePath().normalize().getFileName());
+        Optional<AnchorSettings> anchor = anchorSettings(env, event);
         ServerConfig config = new ServerConfig(
                 dataDir,
                 Integer.parseInt(env.getOrDefault("FERFORGE_RMI_PORT", "1099")),
@@ -37,9 +40,28 @@ public record ServerConfig(Path dataDir, int registryPort, int objectPort, Strin
                 env.getOrDefault("FERFORGE_BROKER_BIND", "tcp://0.0.0.0:61616"),
                 env.getOrDefault("FERFORGE_PRESENCE_BIND", "0.0.0.0:9876"),
                 Codes.hash(code),
-                offsite);
+                offsite,
+                anchor);
         config.presenceAddress(); // a wrong address stops the start here, not later
         return config;
+    }
+
+    /** Anchoring is on only when all four Hedera settings are given; some but not all is a mistake that stops the start. */
+    private static Optional<AnchorSettings> anchorSettings(Map<String, String> env, String event) {
+        String[] names = {"FERFORGE_HEDERA_OPERATOR_ID", "FERFORGE_HEDERA_OPERATOR_KEY", "FERFORGE_HEDERA_TOPIC", "FERFORGE_HEDERA_SUBMIT_KEY"};
+        String[] values = new String[names.length];
+        int given = 0;
+        for (int i = 0; i < names.length; i++) {
+            values[i] = env.getOrDefault(names[i], "").strip();
+            given += values[i].isEmpty() ? 0 : 1;
+        }
+        if (given == 0) {
+            return Optional.empty();
+        }
+        if (given < names.length) {
+            throw new IllegalArgumentException("anchoring needs all of " + String.join(", ", names));
+        }
+        return Optional.of(new AnchorSettings(values[0], values[1], values[2], values[3], event));
     }
 
     /** The UDP address of the presence port, from "host:port". */
