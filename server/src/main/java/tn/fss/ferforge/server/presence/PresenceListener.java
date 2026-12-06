@@ -24,6 +24,7 @@ public final class PresenceListener implements AutoCloseable {
 
     static final int MAX_PER_SECOND = 5;
     private static final long SECOND_NANOS = 1_000_000_000L;
+    private static final long CLOSE_WAIT_MILLIS = 2_000;
     static final int MAX_TRACKED_ADDRESSES = 10_000;
 
     private final DatagramChannel channel;
@@ -127,8 +128,18 @@ public final class PresenceListener implements AutoCloseable {
         return rates.size();
     }
 
+    /**
+     * Closes the port and waits for the listening thread to end. While that thread is blocked in
+     * receive, the JDK defers the real close until it has woken up (DatagramChannelImpl, JDK 25), so
+     * without the wait the port could still be taken when this method returns.
+     */
     @Override
     public void close() throws IOException {
         channel.close();
+        try {
+            thread.join(CLOSE_WAIT_MILLIS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }
