@@ -1,6 +1,9 @@
 package tn.fss.ferforge.console;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.LinkedHashMap;
 import java.nio.file.Path;
 import java.time.LocalTime;
 import java.util.HashMap;
@@ -19,9 +22,13 @@ import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
+import javafx.scene.control.TextArea;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
@@ -47,8 +54,10 @@ import tn.fss.ferforge.ui.Look;
 import tn.fss.ferforge.ui.Tone;
 
 /**
- * The organizer's console (design F7, F17): who is here, what each judge still owes, the event and
- * the round, and the round's controls. Every action is a command signed with the organizer's key,
+ * The organizer's console (design F7, F17): who is here, what each judge still owes, and every
+ * organizer task through forms, in four tabs: create the event (title, teams typed one per line, a
+ * grid picked from a list), issue the codes, run the round, and read the results (fairness flags,
+ * the ranking choice, the AI summary and the comment digests). Nobody types a command or a file. Every action is a command signed with the organizer's key,
  * as with the command-line tool (threat model T15, T42); codes go to a file the organizer chooses,
  * never to the screen (T16). Presence arrives through JMS, reconnecting by itself. Calls to the
  * server run one at a time on a thread of their own, never on the screen thread, and look the
@@ -59,15 +68,40 @@ public final class ConsoleApp extends Application {
 
     private static final int REGISTRY_PORT = 1099;
 
+    /** A team in a drop-down list: shown by name, sent by id. */
+    record TeamItem(String id, String name) {
+        @Override
+        public String toString() {
+            return name + " (" + id + ")";
+        }
+    }
+
     private final TextField host = new TextField(System.getenv().getOrDefault("FERFORGE_HOST", "localhost"));
     private final PasswordField bootstrapCode = new PasswordField();
+    private final TextField eventTitle = new TextField();
+    private final ComboBox<EventDraft.GridChoice> gridChoice = new ComboBox<>();
+    private final TextArea teamList = new TextArea();
+    private final TextArea reviewerList = new TextArea();
+    private final TextField perTeam = new TextField("1");
+    private final TextField validHours = new TextField("168");
+    private final TextField revokeId = new TextField();
     private final TextField roundId = new TextField("R1");
-    private final TextField minutes = new TextField("60");
-    private final TextField extraSeconds = new TextField("120");
+    private final TextField roundLength = new TextField("7");
+    private final ComboBox<String> lengthUnit = new ComboBox<>();
+    private final TextField reviewersPerTeam = new TextField();
+    private final TextField extraSeconds = new TextField("1");
+    private final ComboBox<String> extraUnit = new ComboBox<>();
     private final TextField reason = new TextField();
-    private final TextField judgeId = new TextField();
-    private final TextField ownTeam = new TextField();
-    private final TextField teamId = new TextField();
+    private final ComboBox<TeamItem> teamChoice = new ComboBox<>();
+    private final ComboBox<TeamItem> digestTeam = new ComboBox<>();
+    private final ComboBox<String> rankingKind = new ComboBox<>();
+    private final TextField rankingReason = new TextField();
+    private final TextArea output = new TextArea();
+    private volatile Map<String, String> teams = Map.of();
+    private volatile String reportHash = "";
+    private volatile String reportJson = "";
+    private volatile String digestHash = "";
+    private volatile String digestTeamId = "";
     private final Label header = new Label("Not connected");
     private final TableView<ConsoleModel.JudgeLine> judges = new TableView<>();
     private final Label refused = new Label();
@@ -123,64 +157,132 @@ public final class ConsoleApp extends Application {
         judges.setPlaceholder(new Label("No judge enrolled yet"));
         VBox.setVgrow(judges, Priority.ALWAYS);
         bootstrapCode.setPromptText("bootstrap code, first time only");
+        eventTitle.setPromptText("for example: DAR peer review 2026");
+        gridChoice.getItems().setAll(EventDraft.GRIDS);
+        gridChoice.getSelectionModel().selectFirst();
+        gridChoice.setMaxWidth(Double.MAX_VALUE);
+        teamList.setPromptText("One team per line, for example:\nFer forgé\nDistributed chat\nRoom booking system");
+        teamList.setPrefRowCount(8);
+        reviewerList.setPromptText("One person per line: their id, then their own team.\nrev-01, Fer forgé\nrev-02, Distributed chat\nFor a jury, the id alone.");
+        reviewerList.setPrefRowCount(8);
+        revokeId.setPromptText("reviewer id");
         reason.setPromptText("reason (recorded)");
-        judgeId.setPromptText("judge id");
-        ownTeam.setPromptText("own team (peers)");
-        teamId.setPromptText("team id");
-        for (TextField field : List.of(host, bootstrapCode, roundId, minutes, extraSeconds, reason, judgeId, ownTeam, teamId)) {
+        reviewersPerTeam.setPromptText("optional");
+        lengthUnit.getItems().setAll("minutes", "hours", "days");
+        lengthUnit.setValue("days");
+        extraUnit.getItems().setAll("minutes", "hours", "days");
+        extraUnit.setValue("hours");
+        rankingKind.getItems().setAll("raw", "adjusted");
+        rankingKind.setValue("raw");
+        rankingReason.setPromptText("why this ranking (recorded)");
+        for (ComboBox<?> box : List.of(teamChoice, digestTeam, rankingKind)) {
+            box.setMaxWidth(Double.MAX_VALUE);
+        }
+        teamChoice.setPromptText("pick a team");
+        digestTeam.setPromptText("pick a team");
+        output.setEditable(false);
+        output.setWrapText(true);
+        output.setPrefRowCount(14);
+        output.setPromptText("Results appear here.");
+        for (TextField field : List.of(host, bootstrapCode, eventTitle, revokeId, roundId, reason, rankingReason)) {
             field.setMaxWidth(Double.MAX_VALUE);
             GridPane.setHgrow(field, Priority.ALWAYS);
         }
-        minutes.setPrefColumnCount(5);
-        extraSeconds.setPrefColumnCount(5);
+        for (TextField field : List.of(perTeam, validHours, roundLength, reviewersPerTeam, extraSeconds)) {
+            field.setPrefColumnCount(5);
+        }
 
         Button connectButton = button("Connect", this::connect);
-        Button openButton = button("Open", this::openRound);
-        openButton.getStyleClass().add("accent");
-        Button closeButton = button("Close", () -> command("close-round", Map.of("roundId", roundId.getText().trim()), "round closed"));
-        closeButton.getStyleClass().add("danger");
-        Button issueButton = button("Issue to a file...", () -> issueCode(stage));
-        issueButton.setTooltip(new Tooltip("The code goes into a file you choose and is never shown on screen. Give it to the judge only."));
-
         GridPane link = grid();
         link.addRow(0, label("Server"), host, connectButton);
         link.addRow(1, label("Bootstrap code"), bootstrapCode, button("Enroll", this::enroll));
-        GridPane roundBox = grid();
-        roundBox.addRow(0, label("Round"), roundId, openButton, closeButton);
-        roundBox.addRow(1, label("Minutes"), minutes);
-        roundBox.addRow(2, label("Extend by (s)"), extraSeconds, button("Extend", this::extendRound));
-        roundBox.add(reason, 1, 3, 3, 1);
-        roundBox.add(label("Reason"), 0, 3);
-        GridPane teamBox = grid();
-        teamBox.addRow(0, label("Team"), teamId, button("Mark late", () -> setOnTime(false)),
-                button("Mark on time", () -> setOnTime(true)));
-        GridPane codeBox = grid();
-        codeBox.addRow(0, label("Judge id"), judgeId);
-        codeBox.addRow(1, label("Own team"), ownTeam, issueButton);
-
         Label updates = label("Live updates");
         HBox connectionHead = new HBox(8, sectionLabel("Connection"), new Region(), updates, footer);
         HBox.setHgrow(connectionHead.getChildren().get(1), Priority.ALWAYS);
         connectionHead.setAlignment(Pos.CENTER_LEFT);
         VBox connectionBox = new VBox(8, connectionHead, link);
         connectionBox.getStyleClass().add("panel");
-        VBox controls = new VBox(12, connectionBox, section("Round", roundBox), section("Team", teamBox),
-                section("New judge code", codeBox));
-        controls.setPrefWidth(430);
-        controls.setMinWidth(400);
-        controls.setMaxWidth(470);
-        ScrollPane controlScroll = new ScrollPane(controls);
-        controlScroll.setFitToWidth(true);
-        controlScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        controlScroll.setPrefWidth(450);
-        controlScroll.setMinWidth(420);
-        controlScroll.setMaxWidth(490);
+
+        // 1. the event
+        Button create = button("Create the event", this::createEvent);
+        create.getStyleClass().add("accent");
+        VBox eventTab = page(
+                section("New event", new VBox(8, label("Title"), eventTitle, label("Grid"), gridChoice,
+                        label("Teams, one per line"), teamList, hint("Each team gets an id: team-01, team-02... in this order. "
+                                + "Every team starts on time; mark a late one in the Round tab. An event cannot be changed once created."),
+                        create)));
+
+        // 2. the codes
+        Button issue = button("Issue the codes to a file...", () -> issueCodes(stage));
+        issue.getStyleClass().add("accent");
+        GridPane fill = grid();
+        fill.addRow(0, label("Reviewers per team"), perTeam, button("Fill the list", this::fillReviewers));
+        GridPane valid = grid();
+        valid.addRow(0, label("Codes valid for (hours)"), validHours);
+        GridPane revoke = grid();
+        revoke.addRow(0, label("Reviewer"), revokeId, button("Cancel the code", this::revokeCode));
+        VBox codesTab = page(
+                section("Who reviews", new VBox(8, fill, reviewerList, hint("Use a short id per person, never a name: the id is "
+                        + "stored by the server. A person never reviews their own team."), valid, issue,
+                        hint("The codes go into a file you choose and are never shown on screen. Give each person only their own line."))),
+                section("Cancel an unused code", revoke));
+
+        // 3. the round
+        Button openButton = button("Open", this::openRound);
+        openButton.getStyleClass().add("accent");
+        Button closeButton = button("Close", () -> command("close-round", Map.of("roundId", roundId.getText().trim()), "round closed"));
+        closeButton.getStyleClass().add("danger");
+        GridPane roundBox = grid();
+        roundBox.addRow(0, label("Round"), roundId);
+        roundBox.addRow(1, label("Length"), roundLength, lengthUnit);
+        roundBox.addRow(2, label("Reviewers per team"), reviewersPerTeam);
+        HBox roundButtons = new HBox(8, openButton, closeButton);
+        GridPane extendBox = grid();
+        extendBox.addRow(0, label("Add"), extraSeconds, extraUnit, button("Extend", this::extendRound));
+        extendBox.add(label("Reason"), 0, 1);
+        extendBox.add(reason, 1, 1, 3, 1);
+        HBox teamButtons = new HBox(8, button("Mark late", () -> setOnTime(false)), button("Mark on time", () -> setOnTime(true)));
+        VBox roundTab = page(
+                section("Round", new VBox(8, roundBox, hint("Reviewers per team: leave it empty and everyone reviews every other "
+                        + "team; give a number and the server plans who reviews whom."), roundButtons)),
+                section("Extend the open round", extendBox),
+                section("Submitted on time", new VBox(8, teamChoice, teamButtons)));
+
+        // 4. the results
+        Button fairness = button("Run the fairness analysis", this::runFairness);
+        fairness.getStyleClass().add("accent");
+        GridPane choose = grid();
+        choose.addRow(0, label("Ranking that counts"), rankingKind);
+        choose.add(label("Reason"), 0, 1);
+        choose.add(rankingReason, 1, 1);
+        VBox resultsTab = page(
+                section("Fairness", new VBox(8, new HBox(8, fairness, button("Save the report...", () -> saveReport(stage))),
+                        hint("Flags are reasons to look, never verdicts. Nothing is changed."),
+                        choose, button("Record this choice (after the close)", this::chooseRanking))),
+                section("AI helpers", new VBox(8, button("Summary of the fairness results in plain words", this::summary),
+                        label("Comments received by a team"), digestTeam,
+                        new HBox(8, button("Draft the summary", this::draftDigest), button("Approve it for the team", this::approveDigest)),
+                        hint("A person checks each sentence against the comment it cites before approving."))),
+                hint("Results appear on the right, under the judges."));
+
+        TabPane tasks = new TabPane(tab("1. Event", eventTab), tab("2. Codes", codesTab), tab("3. Round", roundTab),
+                tab("4. Results", resultsTab));
+        VBox.setVgrow(tasks, Priority.ALWAYS);
+        VBox controls = new VBox(12, connectionBox, tasks);
+        controls.setPrefWidth(520);
+        controls.setMinWidth(470);
+        controls.setMaxWidth(560);
+        VBox controlScroll = controls;
 
         VBox statePanel = new VBox(header);
         statePanel.getStyleClass().add("panel");
         Label judgesLabel = new Label("Judges");
         judgesLabel.getStyleClass().add("section");
-        VBox right = new VBox(8, statePanel, judgesLabel, judges, refused, status);
+        output.managedProperty().bind(output.textProperty().isNotEmpty());
+        output.visibleProperty().bind(output.textProperty().isNotEmpty());
+        output.setPrefHeight(260);
+        output.setMinHeight(Region.USE_PREF_SIZE);
+        VBox right = new VBox(8, statePanel, judgesLabel, judges, output, refused, status);
         HBox.setHgrow(right, Priority.ALWAYS);
         HBox body = new HBox(16, controlScroll, right);
         VBox.setVgrow(body, Priority.ALWAYS);
@@ -273,63 +375,201 @@ public final class ConsoleApp extends Application {
         });
     }
 
+    private void createEvent() {
+        Map<String, Object> args;
+        try {
+            args = EventDraft.createEvent(eventTitle.getText(), teamList.getText(), EventDraft.grid(gridChoice.getValue()));
+        } catch (Exception e) {
+            status.setText(e.getMessage());
+            return;
+        }
+        command("create-event", args, "event created; now issue the codes (tab 2)");
+    }
+
+    private void fillReviewers() {
+        try {
+            reviewerList.setText(EventDraft.reviewerLines(teams, Integer.parseInt(perTeam.getText().trim())));
+        } catch (NumberFormatException e) {
+            status.setText("Type the reviewers per team as a whole number");
+        } catch (IllegalArgumentException e) {
+            status.setText(teams.isEmpty() ? "Create the event first, then connect again" : e.getMessage());
+        }
+    }
+
+    /** Issues every code of the list in one command, into a file the organizer chooses; codes are never shown (T16). */
+    private void issueCodes(Stage stage) {
+        List<EventDraft.Reviewer> reviewers;
+        Map<String, Object> args;
+        try {
+            reviewers = EventDraft.reviewers(reviewerList.getText(), teams);
+            args = EventDraft.issueCodes(reviewers, Integer.parseInt(validHours.getText().trim()));
+        } catch (NumberFormatException e) {
+            status.setText("Type the hours as a whole number");
+            return;
+        } catch (IllegalArgumentException e) {
+            status.setText(e.getMessage());
+            return;
+        }
+        FileChooser chooser = new FileChooser();
+        chooser.setInitialFileName("codes.csv");
+        File file = chooser.showSaveDialog(stage);
+        ConsoleConnection link = connected();
+        if (file == null || link == null) {
+            return;
+        }
+        Map<String, String> ownTeams = new LinkedHashMap<>();
+        reviewers.forEach(r -> ownTeams.put(r.id(), r.ownTeam()));
+        background(() -> {
+            CommandResult result = link.send("issue-codes", args);
+            if (result.ok()) {
+                CodesFile.write(file.toPath(), ownTeams, result.data());
+            }
+            Platform.runLater(() -> status.setText(result.ok() ? reviewers.size() + " codes written to " + file.getName()
+                    + "; give each person only their own line" : "Refused: " + result.message()));
+            refresh();
+        });
+    }
+
+    private void revokeCode() {
+        command("revoke-code", Map.of("judgeId", EventDraft.id(revokeId.getText())), "code cancelled");
+    }
+
     private void openRound() {
         String id = roundId.getText().trim();
-        Integer length = number(minutes, "minutes");
-        if (length != null) {
-            command("open-round", Map.of("roundId", id, "durationSeconds", length * 60), "round " + id + " open");
+        Map<String, Object> args = new LinkedHashMap<>();
+        try {
+            args.put("roundId", id);
+            args.put("durationSeconds", EventDraft.seconds(roundLength.getText(), lengthUnit.getValue()));
+            if (!reviewersPerTeam.getText().isBlank()) {
+                args.put("reviewersPerTeam", Integer.parseInt(reviewersPerTeam.getText().trim()));
+            }
+        } catch (NumberFormatException e) {
+            status.setText("Type the reviewers per team as a whole number, or leave it empty");
+            return;
+        } catch (IllegalArgumentException e) {
+            status.setText(e.getMessage());
+            return;
         }
+        command("open-round", args, "round " + id + " open");
     }
 
     private void extendRound() {
-        Integer extra = number(extraSeconds, "seconds");
-        if (extra != null) {
-            command("extend-round", Map.of("roundId", roundId.getText().trim(), "extraSeconds", extra, "reason", reason.getText().trim()),
-                    "round extended");
-        }
-    }
-
-    /** A whole number from a field, or null after saying what is wrong. */
-    private Integer number(TextField field, String what) {
         try {
-            return Integer.parseInt(field.getText().trim());
-        } catch (NumberFormatException e) {
-            status.setText("Type the " + what + " as a whole number");
-            return null;
+            command("extend-round", Map.of("roundId", roundId.getText().trim(),
+                    "extraSeconds", EventDraft.seconds(extraSeconds.getText(), extraUnit.getValue()), "reason", reason.getText().trim()),
+                    "round extended");
+        } catch (IllegalArgumentException e) {
+            status.setText(e.getMessage());
         }
     }
 
     private void setOnTime(boolean onTime) {
-        command("set-on-time", Map.of("teamId", teamId.getText().trim(), "onTime", onTime), "team updated");
-    }
-
-    /** Issues one code and adds it to a codes file the organizer chooses; the code is never shown (T16). */
-    private void issueCode(Stage stage) {
-        String id = judgeId.getText().trim();
-        String team = ownTeam.getText().trim();
-        FileChooser chooser = new FileChooser();
-        chooser.setInitialFileName("codes.csv");
-        File file = chooser.showSaveDialog(stage);
-        if (file == null) {
+        TeamItem team = teamChoice.getValue();
+        if (team == null) {
+            status.setText("Pick a team first");
             return;
         }
-        Map<String, Object> judge = new HashMap<>(Map.of("judgeId", id));
-        if (!team.isEmpty()) {
-            judge.put("ownTeam", team);
-        }
+        command("set-on-time", Map.of("teamId", team.id(), "onTime", onTime), team.name() + (onTime ? " is on time" : " is late"));
+    }
+
+    private void runFairness() {
         ConsoleConnection link = connected();
         if (link == null) {
             return;
         }
+        String round = roundId.getText().trim();
+        output.setText("The analysis is running through CORBA; this can take a minute...");
         background(() -> {
-            CommandResult result = link.send("issue-codes", Map.of("judges", List.of(judge)));
-            if (result.ok()) {
-                CodesFile.write(file.toPath(), Map.of(id, team), result.data());
+            CommandResult result = untilReady(link, "fairness", Map.of("roundId", round));
+            if (result.ok() && result.data().containsKey("reportHash")) {
+                reportHash = result.data().get("reportHash");
+                reportJson = result.data().getOrDefault("report", "");
             }
-            Platform.runLater(() -> status.setText(result.ok() ? "Code of " + id + " added to " + file.getName() + "; give it to the judge only"
-                    : "Refused: " + result.message()));
-            refresh();
+            Platform.runLater(() -> output.setText(ConsoleModel.fairnessText(result)));
         });
+    }
+
+    private void saveReport(Stage stage) {
+        if (reportJson.isEmpty()) {
+            status.setText("Run the fairness analysis first");
+            return;
+        }
+        FileChooser chooser = new FileChooser();
+        chooser.setInitialFileName("fairness-" + roundId.getText().trim() + ".json");
+        File file = chooser.showSaveDialog(stage);
+        if (file == null) {
+            return;
+        }
+        try {
+            Files.writeString(file.toPath(), reportJson, StandardCharsets.UTF_8); // exactly as its fingerprint covers it
+            status.setText("Report saved to " + file.getName());
+        } catch (Exception e) {
+            status.setText("Could not save: " + e.getMessage());
+        }
+    }
+
+    private void chooseRanking() {
+        if (reportHash.isEmpty()) {
+            status.setText("Run the fairness analysis first: the choice cites its report");
+            return;
+        }
+        command("choose-ranking", Map.of("roundId", roundId.getText().trim(), "ranking", rankingKind.getValue(),
+                "reportHash", reportHash, "reason", rankingReason.getText().trim()), "the " + rankingKind.getValue() + " ranking counts");
+    }
+
+    private void summary() {
+        ConsoleConnection link = connected();
+        if (link == null) {
+            return;
+        }
+        String round = roundId.getText().trim();
+        output.setText("The AI is writing the summary...");
+        background(() -> {
+            CommandResult result = untilReady(link, "summary", Map.of("roundId", round));
+            Platform.runLater(() -> output.setText(ConsoleModel.summaryText(result)));
+        });
+    }
+
+    private void draftDigest() {
+        ConsoleConnection link = connected();
+        TeamItem team = digestTeam.getValue();
+        if (link == null) {
+            return;
+        }
+        if (team == null) {
+            status.setText("Pick a team first");
+            return;
+        }
+        String round = roundId.getText().trim();
+        output.setText("The AI is drafting the summary of the comments " + team.name() + " received...");
+        background(() -> {
+            CommandResult result = untilReady(link, "digest", Map.of("roundId", round, "teamId", team.id()));
+            if (result.ok() && result.data().containsKey("digestHash")) {
+                digestHash = result.data().get("digestHash");
+                digestTeamId = team.id();
+            }
+            Platform.runLater(() -> output.setText(ConsoleModel.digestText(result)));
+        });
+    }
+
+    private void approveDigest() {
+        TeamItem team = digestTeam.getValue();
+        if (team == null || digestHash.isEmpty() || !team.id().equals(digestTeamId)) {
+            status.setText("Draft this team's summary and read it first");
+            return;
+        }
+        command("approve-digest", Map.of("roundId", roundId.getText().trim(), "teamId", team.id(), "digestHash", digestHash),
+                "approved: " + team.name() + " can now read it on the page");
+    }
+
+    /** Sends a slow command again while the server answers "working", up to about three minutes. */
+    private CommandResult untilReady(ConsoleConnection link, String name, Map<String, Object> args) throws Exception {
+        CommandResult result = link.send(name, args);
+        for (int i = 0; i < 90 && result.ok() && "working".equals(result.data().get("state")); i++) {
+            Thread.sleep(2_000);
+            result = link.send(name, args);
+        }
+        return result;
     }
 
     private void command(String name, Map<String, Object> args, String done) {
@@ -365,6 +605,7 @@ public final class ConsoleApp extends Application {
             progress = link.send("progress", Map.of()).data();
             Platform.runLater(() -> {
                 header.setText(ConsoleModel.header(statusResult));
+                showTeams(statusResult.ok() ? ConsoleModel.teams(statusResult.data()) : Map.of());
                 String current = statusResult.data().getOrDefault("round", "");
                 if (!roundFieldFilled && !current.isEmpty()) {
                     roundId.setText(current); // once after connecting; later the organizer's own text stays
@@ -376,6 +617,21 @@ public final class ConsoleApp extends Application {
                 redraw();
             });
         });
+    }
+
+    private void showTeams(Map<String, String> now) {
+        if (now.equals(teams)) {
+            return;
+        }
+        teams = now;
+        List<TeamItem> items = now.entrySet().stream().map(e -> new TeamItem(e.getKey(), e.getValue())).toList();
+        for (ComboBox<TeamItem> box : List.of(teamChoice, digestTeam)) {
+            TeamItem chosen = box.getValue();
+            box.getItems().setAll(items);
+            if (chosen != null && items.contains(chosen)) {
+                box.setValue(chosen);
+            }
+        }
     }
 
     private void redraw() {
@@ -399,6 +655,29 @@ public final class ConsoleApp extends Application {
         label.getStyleClass().add("field-label");
         label.setMinWidth(Region.USE_PREF_SIZE);
         return label;
+    }
+
+    private static Label hint(String text) {
+        Label hint = new Label(text);
+        hint.getStyleClass().add("hint");
+        hint.setWrapText(true);
+        hint.setMinHeight(Region.USE_PREF_SIZE);
+        return hint;
+    }
+
+    private static VBox page(Node... parts) {
+        VBox page = new VBox(12, parts);
+        page.setPadding(new Insets(12, 4, 12, 0));
+        return page;
+    }
+
+    private static Tab tab(String title, VBox page) {
+        ScrollPane scroll = new ScrollPane(page);
+        scroll.setFitToWidth(true);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        Tab tab = new Tab(title, scroll);
+        tab.setClosable(false);
+        return tab;
     }
 
     private static Label sectionLabel(String title) {

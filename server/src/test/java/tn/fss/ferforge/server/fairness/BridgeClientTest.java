@@ -84,9 +84,14 @@ class BridgeClientTest {
 
     @Test
     void aBridgeThatIsDownIsUnavailable() throws Exception {
-        BridgeClient client = answering("");
-        listener.close();
-        assertEquals("fairness service unavailable", failure(client));
+        // a port this test holds without listening: nothing answers on it, and no other test can take it
+        // (a closed listener's port could be taken at once by another test running at the same time)
+        try (Socket held = new Socket()) {
+            held.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
+            BridgeClient client = new BridgeClient(InetSocketAddress.createUnresolved("127.0.0.1", held.getLocalPort()),
+                    Duration.ofSeconds(5), 1_000);
+            assertEquals("fairness service unavailable", failure(client));
+        }
         assertEquals("fairness service unavailable", failure(new BridgeClient(
                 InetSocketAddress.createUnresolved("no-such-host.invalid", 7070), Duration.ofSeconds(5), 1_000)));
     }

@@ -99,6 +99,8 @@ describe("small helpers", () => {
     expect(clockText(new Date(2026, 11, 6, 9, 5, 7))).toBe("09:05:07");
     expect(durationText(125_000)).toBe("2:05");
     expect(durationText(3_725_000)).toBe("1:02:05");
+    expect(durationText(86_399_000)).toBe("23:59:59");
+    expect(durationText(7 * 86_400_000 - 60_000)).toBe("6 d 23:59");
     expect(durationText(0)).toBe("0:00");
     expect(ageText(12_000)).toBe("12 s");
     expect(ageText(125_000)).toBe("2 min 5 s");

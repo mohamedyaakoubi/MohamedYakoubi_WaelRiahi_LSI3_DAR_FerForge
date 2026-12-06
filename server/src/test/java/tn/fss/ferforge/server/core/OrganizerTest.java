@@ -108,7 +108,7 @@ class OrganizerTest {
         assertEquals("an argument is missing or has the wrong type",
                 f.command("create-event", Map.of("eventId", "e1", "title", "T", "teams", EngineFixture.teams())).message());
         f.event(EngineFixture.peerGrid());
-        assertEquals("duration in seconds must be a whole number from 10 to 86400",
+        assertEquals("duration in seconds must be a whole number from 10 to 2592000",
                 f.command("open-round", Map.of("roundId", "R1", "durationSeconds", "600")).message());
         assertEquals("unknown command", f.command("delete-everything", Map.of()).message());
         assertEquals("arguments are not a JSON object",
@@ -238,12 +238,21 @@ class OrganizerTest {
                 "title", "t".repeat(121), "teams", EngineFixture.teams(), "grid", EngineFixture.peerGrid())).message());
         assertTrue(f.command("create-event", Map.of("eventId", "e1", "title", "t".repeat(120), "teams", EngineFixture.teams(),
                 "grid", EngineFixture.peerGrid())).ok());
-        String range = "duration in seconds must be a whole number from 10 to 86400";
+        String range = "duration in seconds must be a whole number from 10 to 2592000";
         assertEquals(range, f.command("open-round", Map.of("roundId", "R1", "durationSeconds", 9)).message());
-        assertEquals(range, f.command("open-round", Map.of("roundId", "R1", "durationSeconds", 86_401)).message());
+        assertEquals(range, f.command("open-round", Map.of("roundId", "R1", "durationSeconds", 2_592_001)).message());
         assertTrue(f.command("open-round", Map.of("roundId", "R1", "durationSeconds", 10)).ok());
         assertTrue(f.command("close-round", Map.of("roundId", "R1")).ok());
-        assertTrue(f.command("open-round", Map.of("roundId", "R2", "durationSeconds", 86_400)).ok());
+        assertTrue(f.command("open-round", Map.of("roundId", "R2", "durationSeconds", 2_592_000)).ok());
+    }
+
+    @Test
+    void statusListsTheTeamsByNameForTheConsole() {
+        f.organizer().event(EngineFixture.peerGrid());
+        Map<String, String> status = f.command("status", Map.of()).data();
+        assertEquals("Team A", status.get("team:team-a"));
+        assertEquals("Team C", status.get("team:team-c"));
+        assertEquals("3", status.get("teams"));
     }
 
     @Test
