@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import tn.fss.ferforge.common.crypto.Ed25519Keys;
 import tn.fss.ferforge.common.dto.EnrollResult;
 
@@ -36,7 +37,7 @@ final class Enrollment {
     private String organizerKey;
     private final Map<String, IssuedCode> codes = new HashMap<>(); // by code fingerprint
     private final Map<String, String> codeOfJudge = new HashMap<>();
-    private final Map<String, Judge> judges = new HashMap<>();
+    private final Map<String, Judge> judges = new ConcurrentHashMap<>(); // also read without the engine's lock, by presence
     private final Map<String, Deque<Long>> failures = new HashMap<>();
 
     Enrollment(RecordWriter record, Clock clock, String organizerCodeHash) {
@@ -99,7 +100,7 @@ final class Enrollment {
     }
 
     Optional<Judge> judge(String judgeId) {
-        return Optional.ofNullable(judges.get(judgeId));
+        return judgeId == null ? Optional.empty() : Optional.ofNullable(judges.get(judgeId));
     }
 
     Collection<Judge> judges() {
