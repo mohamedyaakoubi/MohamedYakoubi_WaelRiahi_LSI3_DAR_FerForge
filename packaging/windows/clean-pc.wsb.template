@@ -1,0 +1,24 @@
+<!--
+  Windows Sandbox configuration for the clean-PC test (threat model T97). build-apps.ps1 copies this
+  file to out\installers\clean-pc.wsb and puts the absolute path of out\installers\apps in place of
+  the marker below. The sandbox sees that one folder only, read-only, and starts the judge app.
+  Never add a second mapped folder, never map a secrets folder or a home folder: check_package.py
+  refuses such a file.
+-->
+<Configuration>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>@APPS_FOLDER@</HostFolder>
+      <SandboxFolder>C:\FerForge</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>C:\FerForge\FerForgeJudge\FerForgeJudge.exe</Command>
+  </LogonCommand>
+  <ClipboardRedirection>Disable</ClipboardRedirection>
+  <PrinterRedirection>Disable</PrinterRedirection>
+  <AudioInput>Disable</AudioInput>
+  <VideoInput>Disable</VideoInput>
+  <MemoryInMB>2048</MemoryInMB>
+</Configuration>
