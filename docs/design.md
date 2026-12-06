@@ -191,6 +191,7 @@ What each kind of data is, where it lives and how it is protected (ASVS v5.0.0-1
 | The words of an evaluation (comments, final comment, bonus reasons) | The judge's outbox until the receipt (ADR 0014), then the server's feedback store (ADR 0012) | The judge, then the organizer; a team sees its own feedback without judge ids (slice S9) | Owner-only file on the laptop; never in the record or on the ledger, which hold only their fingerprint | Off the laptop at the receipt; on the server for the event |
 | Marks and ticked bonus boxes | The record | Anyone who runs the audit | Signed by the judge, chained, anchored | The event and its audit |
 | Judge ids | The record | Anyone who runs the audit | Pseudonyms chosen by the organizer; names never reach the server | The event |
+| The off-site copy (record and comments) | Neon (PostgreSQL), one row per record and per score's comments, keyed by the event | The project's owner | TLS with the certificate checked; the address and password only in the machine's settings, never logged; codes are never in it (only their fingerprints); a restore checks everything before writing | The event, then deleted with the project |
 | Presence (who is online, seconds since last seen, refused heartbeats) | The server's memory, sent every 2 seconds on the presence topic | The organizer's console, on the private network | Never written to the record; heartbeats are signed, so nobody can make an absent judge look present | Live only: empty after a restart |
 | Receipts | The judge's outbox | The judge | Signed by the server: the judge's proof | Kept |
 
@@ -200,5 +201,7 @@ What each kind of data is, where it lives and how it is protected (ASVS v5.0.0-1
 - **The server restarts.** It rebuilds its whole state from the record; an open round resumes with the time it had left, never more (S2). The judges' apps look the service up again through JNDI, and the server publishes the current ranking once at start.
 - **The broker restarts, or the network to it breaks.** Screens reconnect by themselves (ActiveMQ's failover transport), say "reconnecting" with the age of what they show, and catch up from the broker's last ranking (ADR 0013).
 - **A screen starts in the middle of a round.** The broker hands it the last ranking when it subscribes.
+- **Neon is slow or down.** The copy runs after the receipts on its own thread, so judges never wait for it; it tries again, waiting up to 60 s, and catches up (S5).
+- **The machine's disk is lost.** The restore rebuilds the record and the comments from Neon, checked, into a new folder; the receipt key comes from the organizer's laptop through the machine's settings, so the judges' apps accept the rebuilt server (S5).
 - **A judge's laptop sleeps, or its heartbeats are lost.** UDP promises no delivery, so one lost heartbeat changes nothing: a judge shows "away" only after 6 seconds without one (three missed), with the seconds since the last one (S4).
 - **The organizer's console loses the broker.** It reconnects like the screens, says so in its footer, and catches up from the broker's last presence picture and ranking (S4).
