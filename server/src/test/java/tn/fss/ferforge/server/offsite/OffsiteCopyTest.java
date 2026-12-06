@@ -164,6 +164,33 @@ class OffsiteCopyTest {
     }
 
     @Test
+    void aCopyHoldingExactlyThisServersRecordsIsNotAMismatch() {
+        records(2);
+        OffsiteCopy first = new OffsiteCopy(journal, feedback, store, 500);
+        first.tick(0);
+        OffsiteCopy again = new OffsiteCopy(journal, feedback, store, 500);
+        again.tick(0); // the copy holds 2, this server 2
+        assertEquals("not started", again.state(), "nothing to do, and not stopped");
+        records(1);
+        again.tick(1);
+        assertEquals("copied up to record 2", again.state());
+    }
+
+    @Test
+    void theRetryComesExactlyAtTheEndOfTheWaitWhichIsSaidInSeconds() {
+        records(1);
+        store.down = true;
+        OffsiteCopy copy = new OffsiteCopy(journal, feedback, store, 500);
+        copy.tick(10_000);
+        assertEquals("Neon does not answer; next try in 1 s (SQLException)", copy.state());
+        store.down = false;
+        copy.tick(10_999);
+        assertEquals(0, store.records.size(), "one millisecond early");
+        copy.tick(11_000);
+        assertEquals(1, store.records.size());
+    }
+
+    @Test
     void aCopyHoldingMoreRecordsThanThisServerStopsTheCopy() {
         records(2);
         for (long i = 0; i < 3; i++) {
