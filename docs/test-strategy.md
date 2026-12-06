@@ -38,7 +38,7 @@ Each slice is done only when: every requirement id of the slice has a test that 
 
 ## 5. What mutation testing covers, and what it leaves out
 
-PIT runs on `common`, `messaging`, `server`, `judge-app` and `audit-tool` (`./mvnw -pl common,messaging,server,judge-app,audit-tool org.pitest:pitest-maven:mutationCoverage`) and fails the build below 70% in any of them. In `judge-app` it mutates the judge's outbox, its delivery, the client, the heartbeat sender, the session that ties them together and the status texts, and leaves out the two JavaFX screens.
+PIT runs on `common`, `messaging`, `server` (the planner and the fairness client included), `judge-app` and `audit-tool` (`./mvnw -pl common,messaging,server,judge-app,audit-tool org.pitest:pitest-maven:mutationCoverage`) and fails the build below 70% in any of them. In `judge-app` it mutates the judge's outbox, its delivery, the client, the heartbeat sender, the session that ties them together and the status texts, and leaves out the two JavaFX screens.
 
 Left out, on purpose:
 
@@ -64,3 +64,12 @@ Mutants that survive on purpose, because no test can see them:
 | `AuditCli.indexOfProblems`: `i >= 0` made `i > 0` | The report always starts with its title, so the problems line is never at position 0. |
 | `RestoreCli.main`, `AnchorTopicCli.main` | Thin command-line entries that end the JVM; their work is in `Restore` and `AnchorTopicCli.topicCreation`, which have tests, and both were run for real (the performed restore, the live topic). |
 | `JdbcOffsiteStore` (only when run as root) | PostgreSQL refuses to run as root, so its tests skip in a root container; in CI, which is not root, they run and kill these mutants. |
+| `BridgeClient.readLine`: `count < 0` made `count <= 0` | Equivalent: a read into a buffer that is not empty never returns 0. |
+| `Bridge.call`, `LineServer.accept` (bridge): `setDaemon(true)` removed | It only lets the JVM end while a call or a connection thread still runs; no test can end the JVM. |
+| `LineServer.answer` (bridge): the log line removed | The log names an error's class; `BridgeTest` checks the same rule where it matters, in `Bridge.reason`. |
+
+### The bridge and the Python service (slice S7)
+
+The CORBA bridge is a Java 8 build of its own (ADR 0017), so it runs PIT 1.17.4, the last line for Java 8: `mvn test-compile org.pitest:pitest-maven:mutationCoverage` in `corba-bridge`, in a `maven:3.9-eclipse-temurin-8` container, with the same 70% threshold. It leaves out `BridgeMain` (wiring only) and `CorbaAnalyser` (a call to the live Python service, covered by `CorbaIntegrationTest`), and does not run `SerialFilterTest` under PIT, for the same reason as the main build: PIT's worker uses Java serialization.
+
+Python has no mutation tool in the build. Instead, a short script planted faults in the analysis code (a comparison, an operator or a number changed, one at a time) and ran the tests for each; the survivors were read and the cases they revealed got tests. The rest are thresholds whose exact value no test pins (2.5 times the median spread, the alpha limits), unknown values written as 0 next to a `Known` flag that is false, and guards for situations the earlier checks already exclude.

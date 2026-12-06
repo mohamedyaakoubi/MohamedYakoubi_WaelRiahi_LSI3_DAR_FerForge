@@ -74,6 +74,16 @@ class AssignmentPlannerTest {
     }
 
     @Test
+    void theTeamWithFewestPossibleReviewersIsPlannedFirst() {
+        // a and b belong to t2: if t1 went first and took them, t2 could never join the plan
+        AssignmentPlanner.Plan plan = AssignmentPlanner.plan(List.of("t1", "t2"), judges("a", "t2", "b", "t2", "c", "", "d", ""), 2);
+        assertEquals(List.of("c", "d"), plan.judgesByTeam().get("t2"));
+        // t1's first reviewer is c, already in the plan, then a: the list keeps the judges' order
+        assertEquals(List.of("a", "c"), plan.judgesByTeam().get("t1"));
+        assertThrows(UnsupportedOperationException.class, () -> plan.teamsByJudge().get("a").add("t2"), "a plan cannot be changed");
+    }
+
+    @Test
     void badArgumentsAreRefused() {
         assertThrows(IllegalArgumentException.class, () -> AssignmentPlanner.plan(List.of(), judges("a", ""), 1));
         assertThrows(IllegalArgumentException.class, () -> AssignmentPlanner.plan(List.of("t1"), judges(), 1));

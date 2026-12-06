@@ -116,6 +116,24 @@ class BridgeClientTest {
     }
 
     @Test
+    void aLongAnswerArrivesInSeveralReadsAndARequestMayFillTheLimit() throws Exception {
+        String padding = "y".repeat(20_000);
+        String answer = "{\"ok\":true,\"report\":{\"roundId\":\"R1\",\"software\":\"" + padding + "\"}}";
+        BridgeClient client = client(Duration.ofSeconds(5), 30_000, (request, out) -> {
+            byte[] bytes = (answer + "\n").getBytes(StandardCharsets.UTF_8);
+            out.write(bytes, 0, 5_000);
+            out.flush();
+            Thread.sleep(100);
+            out.write(bytes, 5_000, bytes.length - 5_000);
+        });
+        assertEquals(padding, client.analyse(REQUEST).get("software"));
+        int exact = "{\"op\":\"analyse\",\"request\":{\"roundId\":\"R1\"}}".length();
+        listener.close();
+        BridgeClient tight = client(Duration.ofSeconds(5), exact, (request, out) -> out.write("{\"ok\":false,\"error\":\"x\"}\n".getBytes(StandardCharsets.UTF_8)));
+        assertEquals("x", failure(tight), "a request of exactly the limit is sent");
+    }
+
+    @Test
     void aRequestTheBridgeWouldRefuseForItsSizeIsNotSent() throws Exception {
         BridgeClient client = client(Duration.ofSeconds(5), 100, (request, out) -> out.write('\n'));
         assertEquals("the round has too many evaluations to analyse",
