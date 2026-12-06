@@ -1,0 +1,114 @@
+{
+  "about": "Canonical JSON as the server writes it (keys sorted, no spaces, UTF-8) and the bytes a reviewer signs. The Java tests and the page's tests both check every case, so the browser and the server always sign the same bytes.",
+  "cases": [
+    {
+      "name": "keys sorted at every level",
+      "value": {
+        "b": 1,
+        "a": {
+          "d": [
+            3,
+            2
+          ],
+          "c": "x"
+        }
+      },
+      "canonical": "{\"a\":{\"c\":\"x\",\"d\":[3,2]},\"b\":1}"
+    },
+    {
+      "name": "French accents and an apostrophe",
+      "value": {
+        "text": "Choix du sujet : idée intéressante, l'équipe"
+      },
+      "canonical": "{\"text\":\"Choix du sujet : idée intéressante, l'équipe\"}"
+    },
+    {
+      "name": "quote, backslash and slash",
+      "value": {
+        "text": "a \"quoted\" \\ path/to"
+      },
+      "canonical": "{\"text\":\"a \\\"quoted\\\" \\\\ path/to\"}"
+    },
+    {
+      "name": "line breaks and a tab allowed in comments",
+      "value": {
+        "text": "first line\nsecond\r\nthird\tend"
+      },
+      "canonical": "{\"text\":\"first line\\nsecond\\r\\nthird\\tend\"}"
+    },
+    {
+      "name": "emoji outside the basic plane",
+      "value": {
+        "text": "great work 👍"
+      },
+      "canonical": "{\"text\":\"great work 👍\"}"
+    },
+    {
+      "name": "line separator kept raw",
+      "value": {
+        "text": "a b"
+      },
+      "canonical": "{\"text\":\"a b\"}"
+    },
+    {
+      "name": "empty maps and lists",
+      "value": {
+        "comments": {},
+        "bonus": [],
+        "works": ""
+      },
+      "canonical": "{\"bonus\":[],\"comments\":{},\"works\":\"\"}"
+    },
+    {
+      "name": "integers",
+      "value": {
+        "marks": {
+          "subject": 25,
+          "tech-1": 0,
+          "code": 20
+        }
+      },
+      "canonical": "{\"marks\":{\"code\":20,\"subject\":25,\"tech-1\":0}}"
+    }
+  ],
+  "feedback": {
+    "value": {
+      "comments": {
+        "subject": "The idea goes far beyond the course examples."
+      },
+      "works": "The live ranking reached every screen at once.",
+      "improve": "The video could explain the audit tool more slowly.",
+      "bonus": {
+        "more-technologies": "Uses RMI, JMS, CORBA and UDP sockets together."
+      }
+    },
+    "canonical": "{\"bonus\":{\"more-technologies\":\"Uses RMI, JMS, CORBA and UDP sockets together.\"},\"comments\":{\"subject\":\"The idea goes far beyond the course examples.\"},\"improve\":\"The video could explain the audit tool more slowly.\",\"works\":\"The live ranking reached every screen at once.\"}",
+    "sha256": "c5c96a1bc4b4ce1e160578a1d219f442a023a03958002efd1217df47ad0dbdbb"
+  },
+  "evaluation": {
+    "value": {
+      "scoreId": "5f0c1d2e-aaaa-4bbb-8ccc-0123456789ab",
+      "roundId": "R1",
+      "teamId": "team-02",
+      "judgeId": "rev-1",
+      "marks": {
+        "subject": 25,
+        "tech-1": 45
+      },
+      "bonus": [
+        "more-technologies"
+      ],
+      "feedbackHash": "c5c96a1bc4b4ce1e160578a1d219f442a023a03958002efd1217df47ad0dbdbb",
+      "nonce": "00112233445566778899aabbccddeeff"
+    },
+    "canonical": "{\"bonus\":[\"more-technologies\"],\"feedbackHash\":\"c5c96a1bc4b4ce1e160578a1d219f442a023a03958002efd1217df47ad0dbdbb\",\"judgeId\":\"rev-1\",\"marks\":{\"subject\":25,\"tech-1\":45},\"nonce\":\"00112233445566778899aabbccddeeff\",\"roundId\":\"R1\",\"scoreId\":\"5f0c1d2e-aaaa-4bbb-8ccc-0123456789ab\",\"teamId\":\"team-02\"}"
+  },
+  "readFeedback": {
+    "value": {
+      "purpose": "read-feedback",
+      "judgeId": "rev-1",
+      "challenge": "abcDEF123_-xyz"
+    },
+    "canonical": "{\"challenge\":\"abcDEF123_-xyz\",\"judgeId\":\"rev-1\",\"purpose\":\"read-feedback\"}"
+  }
+}
