@@ -37,6 +37,7 @@ import tn.fss.ferforge.server.core.Engine;
 import tn.fss.ferforge.server.core.FeedbackStore;
 import tn.fss.ferforge.server.core.Journal;
 import tn.fss.ferforge.server.core.ServerKeys;
+import tn.fss.ferforge.server.fairness.FairnessService;
 import tn.fss.ferforge.server.offsite.JdbcOffsiteStore;
 import tn.fss.ferforge.server.offsite.OffsiteCopy;
 import tn.fss.ferforge.server.presence.PresenceService;
@@ -124,7 +125,8 @@ public final class FerForgeServer implements AutoCloseable {
         AnchorWorker anchors = config.anchor().map(a -> AnchorWorker.start(journal, a.event(),
                 HederaAnchorSender.testnet(a.operatorId(), a.operatorKey(), a.topic(), a.submitKey()))).orElse(null);
         ScoreServiceImpl scoreService = new ScoreServiceImpl(config.objectPort(), engine);
-        OrganizerServiceImpl organizerService = new OrganizerServiceImpl(config.objectPort(), engine);
+        OrganizerServiceImpl organizerService = new OrganizerServiceImpl(config.objectPort(), engine,
+                config.bridge().map(b -> FairnessService.through(b, journal, engine)).orElseGet(FairnessService::off));
         AiHelpers helpers = config.ai().isEmpty() ? null : aiHelpers(config.ai().get(), config.dataDir());
         // a few checks at a time and a short queue: beyond it the helper says it is busy (threat model T70)
         ExecutorService aiWorkers = new ThreadPoolExecutor(8, 8, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32),
@@ -141,10 +143,11 @@ public final class FerForgeServer implements AutoCloseable {
         context.close();
 
         System.out.printf("Fer forge server ready: RMI registry port %d, service port %d, broker %s, presence port %d, "
-                        + "record has %d entries, off-site copy %s, anchors %s, AI helpers %s, server key fingerprint %s%n",
+                        + "record has %d entries, off-site copy %s, anchors %s, fairness %s, AI helpers %s, server key fingerprint %s%n",
                 registryPort, config.objectPort(), brokerUrl, presence.port(), journal.size(),
                 config.offsite().map(o -> "on (event " + o.event() + ")").orElse("off"),
                 config.anchor().map(a -> "on (testnet topic " + a.topic() + ")").orElse("off"),
+                config.bridge().map(b -> "on (bridge " + b.getHostString() + ":" + b.getPort() + ")").orElse("off"),
                 config.ai().map(a -> "on (cap $" + a.caps().totalUsd() + ")").orElse("off"),
                 Fingerprints.sha256Hex(serverKeys.getPublic().getEncoded()).substring(0, 16));
         return new FerForgeServer(broker, publisher, journal, feedback, registry, scoreService, organizerService,

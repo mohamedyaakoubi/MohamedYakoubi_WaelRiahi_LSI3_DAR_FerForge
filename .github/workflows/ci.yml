@@ -45,3 +45,23 @@ jobs:
         run: ./mvnw -B -ntp install -DskipTests
       - name: Run PIT on the logic modules
         run: ./mvnw -B -ntp -pl common,messaging,server,judge-app,audit-tool,gateway org.pitest:pitest-maven:mutationCoverage
+
+  fairness:
+    # The Python service, the Java 8 bridge, and the whole chain between them, in containers (ADR 0017).
+    name: Fairness service and CORBA bridge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the Python service
+        run: |
+          docker build -f deploy/fairness.Dockerfile --target test -t ferforge-fairness-test .
+          docker run --rm ferforge-fairness-test python -m pytest -q fairness/tests
+      - name: Test the bridge and the whole chain
+        run: sh corba-bridge/integration-test.sh
+      - name: Run PIT on the bridge
+        run: >
+          docker run --rm -v "$PWD:/w" -v ferforge-m2:/root/.m2 -w /w/corba-bridge maven:3.9-eclipse-temurin-8
+          mvn -B -ntp test-compile org.pitest:pitest-maven:mutationCoverage

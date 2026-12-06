@@ -1,6 +1,7 @@
 package tn.fss.ferforge.organizer;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,10 +24,14 @@ import tn.fss.ferforge.common.security.SerialFilters;
  * issue-codes CODES.csv [--hours N] JUDGE[:OWN-TEAM]...
  * revoke-code JUDGE
  * set-on-time TEAM true|false
- * open-round ROUND SECONDS [TEAM...]
+ * open-round ROUND SECONDS [--reviewers K] [TEAM...]
+ * plan REVIEWERS-PER-TEAM [TEAM...]
  * extend-round ROUND SECONDS REASON...
  * close-round ROUND
  * status
+ * progress
+ * fairness ROUND REPORT.json
+ * choose-ranking ROUND raw|adjusted REPORT-FINGERPRINT REASON...
  * </pre>
  *
  * Environment: {@code FERFORGE_HOST} (default localhost), {@code FERFORGE_ORGANIZER_PROFILE}
@@ -41,7 +46,7 @@ public final class OrganizerCli {
         RmiTimeouts.install(); // calls end after a time limit instead of waiting on a dead connection
         if (args.length == 0) {
             System.err.println("commands: enroll, create-event, issue-codes, revoke-code, set-on-time, open-round, "
-                    + "extend-round, close-round, status");
+                    + "extend-round, close-round, status, progress, plan, fairness, choose-ranking");
             System.exit(2);
         }
         Map<String, String> env = System.getenv();
@@ -55,19 +60,26 @@ public final class OrganizerCli {
             System.exit(result.accepted() ? 0 : 1);
         }
         Request request = parse(args);
-        CommandResult result = client.command(request.command(), request.arguments());
+        CommandResult result = untilReady(() -> client.command(request.command(), request.arguments()), Thread::sleep);
         if (request.codesFile() != null && result.ok()) {
             writeCodes(request.codesFile(), request.arguments(), result.data());
             System.out.println(result.message() + "; written to " + request.codesFile());
         } else {
+            Map<String, String> shown = request.reportFile() != null && result.ok()
+                    ? writeReport(request.reportFile(), result.data()) : result.data();
             System.out.println((result.ok() ? "" : "refused: ") + result.message());
-            new java.util.TreeMap<>(result.data()).forEach((k, v) -> System.out.println("  " + k + ": " + v));
+            new java.util.TreeMap<>(shown).forEach((k, v) -> System.out.println("  " + k + ": " + v));
         }
         System.exit(result.ok() ? 0 : 1);
     }
 
-    /** A parsed command line: the command, its arguments, and where codes go for issue-codes. */
-    record Request(String command, Map<String, Object> arguments, Path codesFile) {}
+    /** A parsed command line: the command, its arguments, and the file for issue-codes' codes or fairness' report. */
+    record Request(String command, Map<String, Object> arguments, Path codesFile, Path reportFile) {
+
+        Request(String command, Map<String, Object> arguments, Path codesFile) {
+            this(command, arguments, codesFile, null);
+        }
+    }
 
     static Request parse(String[] args) throws IOException {
         List<String> rest = new ArrayList<>(Arrays.asList(args).subList(1, args.length));
@@ -103,11 +115,23 @@ public final class OrganizerCli {
                 a.put("onTime", Boolean.parseBoolean(rest.get(1)));
             }
             case "open-round" -> {
-                need(rest, 2, "open-round ROUND SECONDS [TEAM...]");
+                need(rest, 2, "open-round ROUND SECONDS [--reviewers K] [TEAM...]");
                 a.put("roundId", rest.get(0));
                 a.put("durationSeconds", Integer.parseInt(rest.get(1)));
-                if (rest.size() > 2) {
-                    a.put("teams", rest.subList(2, rest.size()));
+                List<String> teams = rest.subList(2, rest.size());
+                if (teams.size() >= 2 && teams.get(0).equals("--reviewers")) {
+                    a.put("reviewersPerTeam", Integer.parseInt(teams.get(1)));
+                    teams = teams.subList(2, teams.size());
+                }
+                if (!teams.isEmpty()) {
+                    a.put("teams", teams);
+                }
+            }
+            case "plan" -> {
+                need(rest, 1, "plan REVIEWERS-PER-TEAM [TEAM...]");
+                a.put("reviewersPerTeam", Integer.parseInt(rest.get(0)));
+                if (rest.size() > 1) {
+                    a.put("teams", rest.subList(1, rest.size()));
                 }
             }
             case "extend-round" -> {
@@ -119,6 +143,18 @@ public final class OrganizerCli {
             case "close-round" -> {
                 need(rest, 1, "close-round ROUND");
                 a.put("roundId", rest.get(0));
+            }
+            case "fairness" -> {
+                need(rest, 2, "fairness ROUND REPORT.json");
+                a.put("roundId", rest.get(0));
+                return new Request("fairness", a, null, Path.of(rest.get(1)));
+            }
+            case "choose-ranking" -> {
+                need(rest, 4, "choose-ranking ROUND raw|adjusted REPORT-FINGERPRINT REASON...");
+                a.put("roundId", rest.get(0));
+                a.put("ranking", rest.get(1));
+                a.put("reportHash", rest.get(2));
+                a.put("reason", String.join(" ", rest.subList(3, rest.size())));
             }
             case "status", "progress" -> {
                 // no arguments
@@ -132,6 +168,40 @@ public final class OrganizerCli {
         if (rest.size() < count) {
             throw new IllegalArgumentException("usage: " + usage);
         }
+    }
+
+    static final int MOST_ASKS = 90;
+    static final long PAUSE_MILLIS = 2_000;
+
+    /** Sends a command again while the server answers "working" (the fairness analysis), up to about three minutes. */
+    static CommandResult untilReady(Ask ask, Pause pause) throws Exception {
+        CommandResult result = ask.send();
+        for (int i = 1; i < MOST_ASKS && result.ok() && "working".equals(result.data().get("state")); i++) {
+            if (i == 1) {
+                System.out.println(result.message());
+            }
+            pause.millis(PAUSE_MILLIS);
+            result = ask.send();
+        }
+        return result;
+    }
+
+    @FunctionalInterface
+    interface Ask {
+        CommandResult send() throws Exception;
+    }
+
+    @FunctionalInterface
+    interface Pause {
+        void millis(long millis) throws InterruptedException;
+    }
+
+    /** Writes the report exactly as its fingerprint covers it; returns what is left to show on the screen. */
+    static Map<String, String> writeReport(Path file, Map<String, String> data) throws IOException {
+        Files.writeString(file, data.get("report"));
+        Map<String, String> shown = new LinkedHashMap<>(data);
+        shown.remove("report");
+        return shown;
     }
 
     /** The codes of an issue-codes command go to the codes file, never to the screen (T16). */

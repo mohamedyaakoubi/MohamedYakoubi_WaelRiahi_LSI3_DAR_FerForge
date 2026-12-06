@@ -20,7 +20,7 @@ import tn.fss.ferforge.common.score.ScorePayload;
 /**
  * Accepts or refuses signed evaluations (design F3 to F5, F8, F10; threat model T2, T6, T13, T25,
  * T26, T29). Checks in order: shape, a resent id, the round, the team, the judge, the signature,
- * a conflict of interest, one evaluation per judge and team, the grid's rules. The words go to
+ * a conflict of interest, the round's plan (F9), one evaluation per judge and team, the grid's rules. The words go to
  * the feedback store, the record keeps only their fingerprint. Not thread-safe on its own: the
  * engine's lock guards it.
  */
@@ -134,6 +134,9 @@ final class Scoring {
         }
         if (score.teamId().equals(judge.get().ownTeam())) {
             return Optional.of("conflict of interest: a judge never evaluates their own team");
+        }
+        if (!state.assigned(score.judgeId(), score.teamId())) {
+            return Optional.of("this team is not assigned to this judge in this round"); // T59
         }
         if (evaluated.contains(round.id() + "|" + score.judgeId() + "|" + score.teamId())) {
             return Optional.of("this judge already evaluated this team in this round");

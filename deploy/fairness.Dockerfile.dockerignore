@@ -1,0 +1,10 @@
+# Used instead of the repository's .dockerignore when building deploy/fairness.Dockerfile:
+# only the Python service, its tests and the IDL contract reach the build.
+*
+!fairness/ferforge_fairness
+!fairness/tests
+!fairness/requirements.txt
+!fairness/requirements-test.txt
+!idl/FerForge.idl
+**/__pycache__
+**/.pytest_cache

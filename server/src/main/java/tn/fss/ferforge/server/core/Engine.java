@@ -25,7 +25,7 @@ import tn.fss.ferforge.messaging.RankingEvent;
  * from the record at start, so a restart forgets nothing. Record entries: {@code organizer-enrolled},
  * {@code event-created}, {@code code-issued}, {@code code-revoked}, {@code judge-enrolled},
  * {@code team-on-time}, {@code round-opened}, {@code round-extended}, {@code round-closed},
- * {@code round-resumed}, {@code score}.
+ * {@code round-resumed}, {@code score}, {@code ranking-chosen}.
  */
 public final class Engine {
 
@@ -35,6 +35,7 @@ public final class Engine {
     private final EventState state;
     private final Scoring scoring;
     private final Ranking ranking;
+    private final RankingChoices choices;
     private final OrganizerCommands commands;
 
     public Engine(Journal journal, FeedbackStore feedback, Clock clock, KeyPair serverKeys, String organizerCodeHash,
@@ -46,7 +47,8 @@ public final class Engine {
         this.state = new EventState(record, clock);
         this.ranking = new Ranking(state, publisher);
         this.scoring = new Scoring(record, feedback, clock, serverKeys.getPrivate(), state, enrollment, ranking);
-        this.commands = new OrganizerCommands(enrollment, state, scoring, ranking, clock, record);
+        this.choices = new RankingChoices(record, journal, state);
+        this.commands = new OrganizerCommands(enrollment, state, scoring, ranking, choices, clock, record);
         replay();
     }
 
@@ -60,6 +62,11 @@ public final class Engine {
 
     public synchronized CommandResult run(SignedCommand command) {
         return commands.run(command);
+    }
+
+    /** The last fairness report of a round: the only one a ranking choice may cite (threat model T57). */
+    public synchronized void noteFairnessReport(String roundId, String reportHash, long basedOnRecords, boolean adjustedKnown) {
+        choices.noteReport(roundId, reportHash, basedOnRecords, adjustedKnown);
     }
 
     public synchronized Receipt submit(SignedScore score) {
@@ -112,6 +119,7 @@ public final class Engine {
                 case "round-closed" -> state.replayRoundClosed();
                 case "round-resumed" -> { } // informative: the time left is always computed from the opening
                 case "score" -> scoring.replay(p, e);
+                case "ranking-chosen" -> choices.replay(p);
                 default -> throw new IllegalStateException("unknown record type " + e.type() + " at position " + e.position());
             }
         }

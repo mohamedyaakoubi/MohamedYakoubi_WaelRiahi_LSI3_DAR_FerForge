@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The CORBA bridge: a separate build on Java 8 (ADR 0002, ADR 0017). The course uses the JDK's own
+  ORB and its idlj compiler, which exist only up to Java 10, so this module cannot join the Java 25
+  reactor (its enforcer requires Java 25). It is built and tested in a Java 8 container; the
+  commands are in the README, section "The fairness service and the CORBA bridge".
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>tn.fss.ferforge</groupId>
+    <artifactId>ferforge-corba-bridge</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <name>Fer forgé: CORBA bridge (Java 8)</name>
+    <description>Turns the score server's JSON lines into CORBA calls to the Python fairness service.</description>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.compiler.source>1.8</maven.compiler.source>
+        <maven.compiler.target>1.8</maven.compiler.target>
+
+        <!-- Versions pinned on purpose (threat model T17). Jackson 2.x runs on Java 8 (its baseline
+             since 2.12); JUnit 5.14 is the last line for Java 8; PIT 1.18 raised its minimum to Java 11. -->
+        <jackson.version>2.23.0</jackson.version>
+        <junit.version>5.14.5</junit.version>
+        <compiler-plugin.version>3.16.0</compiler-plugin.version>
+        <surefire-plugin.version>3.6.1</surefire-plugin.version>
+        <antrun-plugin.version>3.2.0</antrun-plugin.version>
+        <build-helper-plugin.version>3.9.0</build-helper-plugin.version>
+        <shade-plugin.version>3.6.2</shade-plugin.version>
+        <pitest.version>1.17.4</pitest.version>
+        <pitest-junit5.version>1.2.3</pitest-junit5.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <version>${jackson.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- Stubs from the IDL contract, with the JDK's own idlj (client side only: the bridge calls, it serves no CORBA object). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>${antrun-plugin.version}</version>
+                <executions>
+                    <execution>
+                        <id>idlj</id>
+                        <phase>generate-sources</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <mkdir dir="${project.build.directory}/generated-sources/idl"/>
+                                <exec executable="${java.home}/../bin/idlj" failonerror="true">
+                                    <arg value="-fclient"/>
+                                    <arg value="-td"/>
+                                    <arg value="${project.build.directory}/generated-sources/idl"/>
+                                    <arg value="${project.basedir}/../idl/FerForge.idl"/>
+                                </exec>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>${build-helper-plugin.version}</version>
+                <executions>
+                    <execution>
+                        <id>add-idl-sources</id>
+                        <phase>generate-sources</phase>
+                        <goals>
+                            <goal>add-source</goal>
+                        </goals>
+                        <configuration>
+                            <sources>
+                                <source>${project.build.directory}/generated-sources/idl</source>
+                            </sources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>${compiler-plugin.version}</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>${surefire-plugin.version}</version>
+                <configuration>
+                    <!-- The bridge never uses Java serialization: tests run under the same filter as the process (T53). -->
+                    <argLine>-Djdk.serialFilter=!*</argLine>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <version>${shade-plugin.version}</version>
+                <executions>
+                    <execution>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>shade</goal>
+                        </goals>
+                        <configuration>
+                            <finalName>ferforge-corba-bridge</finalName>
+                            <createDependencyReducedPom>false</createDependencyReducedPom>
+                            <transformers>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                    <mainClass>tn.fss.ferforge.bridge.BridgeMain</mainClass>
+                                </transformer>
+                            </transformers>
+                            <filters>
+                                <filter>
+                                    <artifact>*:*</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/*.SF</exclude>
+                                        <exclude>META-INF/*.DSA</exclude>
+                                        <exclude>META-INF/*.RSA</exclude>
+                                        <exclude>module-info.class</exclude>
+                                        <exclude>META-INF/versions/**</exclude>
+                                    </excludes>
+                                </filter>
+                            </filters>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.pitest</groupId>
+                <artifactId>pitest-maven</artifactId>
+                <version>${pitest.version}</version>
+                <dependencies>
+                    <dependency>
+                        <groupId>org.pitest</groupId>
+                        <artifactId>pitest-junit5-plugin</artifactId>
+                        <version>${pitest-junit5.version}</version>
+                    </dependency>
+                </dependencies>
+                <configuration>
+                    <targetClasses>
+                        <param>tn.fss.ferforge.bridge.*</param>
+                    </targetClasses>
+                    <!-- BridgeMain only wires the parts; CorbaAnalyser needs the live Python service and
+                         is covered by CorbaIntegrationTest (docs/test-strategy.md, section 5). -->
+                    <excludedClasses>
+                        <param>tn.fss.ferforge.bridge.BridgeMain</param>
+                        <param>tn.fss.ferforge.bridge.CorbaAnalyser</param>
+                    </excludedClasses>
+                    <!-- PIT talks to its worker through Java serialization, so the bridge's filter (refuse
+                         everything) must not be set there; its test runs in the normal build. -->
+                    <parseSurefireArgLine>false</parseSurefireArgLine>
+                    <excludedTestClasses>
+                        <param>tn.fss.ferforge.bridge.CorbaIntegrationTest</param>
+                        <param>tn.fss.ferforge.bridge.SerialFilterTest</param>
+                    </excludedTestClasses>
+                    <mutationThreshold>70</mutationThreshold>
+                    <outputFormats>
+                        <param>HTML</param>
+                        <param>XML</param>
+                    </outputFormats>
+                    <timestampedReports>false</timestampedReports>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

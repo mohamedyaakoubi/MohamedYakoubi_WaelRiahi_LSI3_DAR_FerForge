@@ -14,6 +14,7 @@ import tn.fss.ferforge.common.dto.SignedCommand;
 import tn.fss.ferforge.common.grid.Grids;
 import tn.fss.ferforge.common.json.CanonicalJson;
 import tn.fss.ferforge.common.score.CommandPayload;
+import tn.fss.ferforge.server.fairness.AssignmentPlanner;
 
 /**
  * Runs the organizer's signed commands (design F1, threat model T15, T24; ASVS v5.0.0-8.2.1,
@@ -29,20 +30,26 @@ final class OrganizerCommands {
     /** Event, team, judge and round ids: names the organizer types, short and plain. */
     private static final Pattern NAME_ID = Pattern.compile("[A-Za-z0-9-]{1,32}");
 
+    /** A SHA-256 fingerprint in hex. */
+    private static final Pattern FINGERPRINT = Pattern.compile("[0-9a-f]{64}");
+
     private final Enrollment enrollment;
     private final EventState state;
     private final Scoring scoring;
     private final Ranking ranking;
+    private final RankingChoices choices;
     private final Clock clock;
     private final RecordWriter record;
     private long lastSeq;
     private LastCommand lastCommand;
 
-    OrganizerCommands(Enrollment enrollment, EventState state, Scoring scoring, Ranking ranking, Clock clock, RecordWriter record) {
+    OrganizerCommands(Enrollment enrollment, EventState state, Scoring scoring, Ranking ranking, RankingChoices choices,
+                      Clock clock, RecordWriter record) {
         this.enrollment = enrollment;
         this.state = state;
         this.scoring = scoring;
         this.ranking = ranking;
+        this.choices = choices;
         this.clock = clock;
         this.record = record;
     }
@@ -92,6 +99,9 @@ final class OrganizerCommands {
                 case "close-round" -> closeRound(args, command.seq());
                 case "status" -> status();
                 case "progress" -> progress();
+                case "plan" -> plan(args);
+                case "fairness" -> fairness(args);
+                case "choose-ranking" -> chooseRanking(args, command.seq());
                 default -> CommandResult.refused("unknown command");
             };
         } catch (Refusal | IllegalArgumentException e) {
@@ -183,7 +193,6 @@ final class OrganizerCommands {
         return CommandResult.done(teamId + (onTime ? " is on time" : " is late"), Map.of());
     }
 
-    @SuppressWarnings("unchecked")
     private CommandResult openRound(Map<String, Object> args, long seq) {
         EventState.EventInfo event = state.requireEvent();
         if (state.roundOpen()) {
@@ -194,24 +203,93 @@ final class OrganizerCommands {
             throw new Refusal("round id " + roundId + " was already used");
         }
         int seconds = number(args.get("durationSeconds"), "duration in seconds", 10, 86_400);
-        List<String> teams = new ArrayList<>();
-        if (args.get("teams") == null) {
-            teams.addAll(event.teams().keySet());
+        List<String> teams = roundTeams(event, args.get("teams"));
+        // checked before anything is written: a plan that cannot be made leaves the round closed (F9, T58)
+        Map<String, List<String>> plan = Map.of();
+        String design;
+        if (args.get("reviewersPerTeam") != null) {
+            int k = number(args.get("reviewersPerTeam"), "reviewers per team", 1, 50);
+            plan = AssignmentPlanner.plan(teams, enrolledJudges(), k).teamsByJudge();
+            design = "connected, " + k + " reviewers per team";
         } else {
-            for (Object t : (List<Object>) args.get("teams")) {
-                String teamId = id(t, "team id");
-                if (!event.teams().containsKey(teamId) || teams.contains(teamId)) {
-                    throw new Refusal("unknown or repeated team " + teamId);
-                }
-                teams.add(teamId);
-            }
-            if (teams.isEmpty()) {
-                throw new Refusal("a round needs at least one team");
-            }
+            design = designWithoutPlan(teams);
         }
-        Journal.Entry entry = state.openRound(roundId, teams, seconds, seq);
+        Journal.Entry entry = state.openRound(roundId, teams, seconds, seq, plan);
         publishRanking(entry);
-        return CommandResult.done("round " + roundId + " open for " + seconds + " s", Map.of("nonce", state.round().nonce()));
+        return CommandResult.done("round " + roundId + " open for " + seconds + " s",
+                Map.of("nonce", state.round().nonce(), "design", design));
+    }
+
+    /** A preview of the plan for k reviewers per team (design F9): it writes nothing. */
+    private CommandResult plan(Map<String, Object> args) {
+        EventState.EventInfo event = state.requireEvent();
+        int k = number(args.get("reviewersPerTeam"), "reviewers per team", 1, 50);
+        List<String> teams = roundTeams(event, args.get("teams"));
+        AssignmentPlanner.Plan plan = AssignmentPlanner.plan(teams, enrolledJudges(), k);
+        Map<String, String> data = new LinkedHashMap<>();
+        plan.teamsByJudge().forEach((judge, list) -> data.put(judge, String.join(" ", list)));
+        data.put("design", "connected, " + k + " reviewers per team");
+        return CommandResult.done("plan for " + teams.size() + " teams and " + plan.teamsByJudge().size() + " judges", data);
+    }
+
+    /** Only checks the command: the analysis runs after the engine's lock is free ({@code FairnessService}). */
+    private CommandResult fairness(Map<String, Object> args) {
+        String roundId = id(args.get("roundId"), "round id");
+        if (!state.roundIdUsed(roundId)) {
+            throw new Refusal("unknown round " + roundId);
+        }
+        return CommandResult.done("round " + roundId, Map.of("roundId", roundId));
+    }
+
+    private CommandResult chooseRanking(Map<String, Object> args, long seq) {
+        String roundId = id(args.get("roundId"), "round id");
+        if (!(args.get("reportHash") instanceof String hash) || !FINGERPRINT.matcher(hash).matches()) {
+            throw new Refusal("give the report's fingerprint (64 letters and digits)");
+        }
+        String chosen = text(args.get("ranking"), "ranking", 20);
+        choices.choose(roundId, chosen, hash, text(args.get("reason"), "reason", 200), seq);
+        return CommandResult.done("the " + chosen + " ranking counts for round " + roundId, Map.of());
+    }
+
+    /** The round's teams: all of the event's, or the ones listed, each known and once. */
+    @SuppressWarnings("unchecked")
+    private static List<String> roundTeams(EventState.EventInfo event, Object listed) {
+        List<String> teams = new ArrayList<>();
+        if (listed == null) {
+            teams.addAll(event.teams().keySet());
+            return teams;
+        }
+        for (Object t : (List<Object>) listed) {
+            String teamId = id(t, "team id");
+            if (!event.teams().containsKey(teamId) || teams.contains(teamId)) {
+                throw new Refusal("unknown or repeated team " + teamId);
+            }
+            teams.add(teamId);
+        }
+        if (teams.isEmpty()) {
+            throw new Refusal("a round needs at least one team");
+        }
+        return teams;
+    }
+
+    /** Enrolled judges and their own teams, in id order, so the same judges always give the same plan. */
+    private Map<String, String> enrolledJudges() {
+        Map<String, String> judges = new LinkedHashMap<>();
+        enrollment.judgeIds().stream().sorted().forEach(id -> judges.put(id, enrollment.judge(id).orElseThrow().ownTeam()));
+        return judges;
+    }
+
+    /** Whether every judge reviewing every team but their own links all judges and teams (T58). */
+    private String designWithoutPlan(List<String> teams) {
+        Map<String, String> judges = enrolledJudges();
+        if (judges.isEmpty()) {
+            return "no judges enrolled yet";
+        }
+        Map<String, List<String>> everyone = new LinkedHashMap<>();
+        judges.forEach((judge, own) -> everyone.put(judge, teams.stream().filter(team -> !team.equals(own)).toList()));
+        int groups = AssignmentPlanner.groups(everyone, teams);
+        return groups == 1 ? "connected"
+                : "not connected: " + groups + " groups; the fairness analysis will show raw scores only";
     }
 
     private CommandResult extendRound(Map<String, Object> args, long seq) {
@@ -249,21 +327,18 @@ final class OrganizerCommands {
         data.put("secondsLeft", String.valueOf(round == null ? 0 : round.remainingMillis(clock) / 1000));
         if (round != null) {
             long expected = 0;
-            for (Enrollment.Judge judge : enrollment.judges()) {
-                for (String team : round.teams()) {
-                    if (!team.equals(judge.ownTeam())) {
-                        expected++;
-                    }
-                }
+            for (String judgeId : enrollment.judgeIds()) {
+                expected += state.owedBy(judgeId, enrollment.judge(judgeId).orElseThrow().ownTeam()).size();
             }
             long done = scoring.evaluationsIn(round.id());
+            data.put("rankingChosen", choices.chosen(round.id()));
             data.put("evaluations", String.valueOf(done));
             data.put("missing", String.valueOf(Math.max(0, expected - done)));
         }
         return CommandResult.done("status", data);
     }
 
-    /** For the console (F17): per enrolled judge, evaluations done and owed in the current round, own team left out. */
+    /** For the console (F17): per enrolled judge, evaluations done and owed in the current round (the plan's teams, or all but their own). */
     private CommandResult progress() {
         Round round = state.round();
         if (round == null) {
@@ -271,8 +346,7 @@ final class OrganizerCommands {
         }
         Map<String, String> data = new LinkedHashMap<>();
         for (String judgeId : enrollment.judgeIds()) {
-            String ownTeam = enrollment.judge(judgeId).orElseThrow().ownTeam();
-            long owed = round.teams().stream().filter(team -> !team.equals(ownTeam)).count();
+            long owed = state.owedBy(judgeId, enrollment.judge(judgeId).orElseThrow().ownTeam()).size();
             data.put(judgeId, scoring.evaluationsBy(round.id(), judgeId) + "/" + owed);
         }
         return CommandResult.done("round " + round.id(), data);

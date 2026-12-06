@@ -1,0 +1,138 @@
+// Fer forgé: the contract between the Java 8 CORBA bridge and the Python fairness service
+// (design F12, F13, section 14; ADR 0009, ADR 0017).
+//
+// Marks and totals are in tenths of a point, as everywhere else in the project. A number that may
+// be unknown comes with a "Known" flag instead of a special value, because NaN cannot cross JSON.
+// There is no `any` and no value type on purpose: the ORB then only reads fixed structures
+// (threat model T53).
+
+module FerForge {
+
+    typedef sequence<string> IdList;
+    typedef sequence<IdList> IdGroups;
+
+    // ---------------------------------------------------------------- the request
+
+    struct CriterionInfo {
+        string id;
+        double maxTenths;
+    };
+    typedef sequence<CriterionInfo> CriterionInfoList;
+
+    struct TeamInfo {
+        string id;
+        double extraTenths;      // points the system fills in (for example the deadline point)
+    };
+    typedef sequence<TeamInfo> TeamInfoList;
+
+    struct Mark {
+        string criterionId;
+        double tenths;
+    };
+    typedef sequence<Mark> MarkList;
+
+    struct Evaluation {
+        string judgeId;
+        string teamId;
+        double totalTenths;      // marks plus ticked bonus boxes, as the ranking counts them
+        MarkList marks;
+        long long gapMillis;     // time since the same judge's previous evaluation, server clock; -1 if none
+    };
+    typedef sequence<Evaluation> EvaluationList;
+
+    struct Pair {
+        string judgeId;
+        string teamId;
+    };
+    typedef sequence<Pair> PairList;
+
+    struct AnalysisRequest {
+        string roundId;
+        CriterionInfoList criteria;
+        TeamInfoList teams;
+        EvaluationList evaluations;
+        PairList assigned;       // who owes which evaluation, for the missing ones
+        long bootstrapRuns;
+        long long seed;          // taken from the record, so the same scores give the same report
+    };
+
+    // ---------------------------------------------------------------- the report
+
+    struct TeamResult {
+        string teamId;
+        long evaluations;
+        boolean rawKnown;
+        double rawMean;          // average total plus the system's points, as published
+        long rawRank;
+        boolean adjustedKnown;   // false when the design is not connected
+        double adjusted;         // team quality for an average judge, plus the system's points
+        long adjustedRank;
+        long rankLow;            // 95% range of the rank over the bootstrap resamples
+        long rankHigh;
+        double keepsRankShare;   // share of resamples where the team keeps its rank
+    };
+    typedef sequence<TeamResult> TeamResultList;
+
+    struct JudgeResult {
+        string judgeId;
+        long evaluations;
+        boolean leniencyKnown;
+        double leniency;         // how much higher than an average judge this judge scores
+        double leniencyLow;      // 95% range over the bootstrap resamples
+        double leniencyHigh;
+        double residualRms;      // how far the marks are from what the model expects
+        string winnerWithout;    // the winner when this judge is left out; "" if unknown
+        long maxRankShiftWithout;
+        long timedEvaluations;
+        long long medianGapMillis;
+    };
+    typedef sequence<JudgeResult> JudgeResultList;
+
+    struct CriterionResult {
+        string criterionId;
+        long marks;
+        double mean;
+        double sd;
+        double minimum;
+        double maximum;
+        boolean alphaKnown;
+        double alpha;            // Krippendorff's alpha, interval metric
+    };
+    typedef sequence<CriterionResult> CriterionResultList;
+
+    struct Flag {
+        string code;
+        string subject;
+        string message;
+    };
+    typedef sequence<Flag> FlagList;
+
+    struct AnalysisReport {
+        string roundId;
+        string software;
+        long long seed;
+        long bootstrapRuns;
+        long resamplesUsed;
+        boolean connected;
+        long groups;
+        string rangesFor;        // "adjusted" or "raw"
+        TeamResultList teams;
+        JudgeResultList judges;
+        CriterionResultList criteria;
+        long missingCount;
+        PairList missing;        // at most 500 listed
+        IdGroups ties;
+        long long medianGapMillis;
+        FlagList flags;
+    };
+
+    exception InvalidRequest {
+        string reason;
+    };
+
+    interface FairnessService {
+        // Flags only: nothing here changes a score or a ranking (constraint of design F12).
+        AnalysisReport analyse(in AnalysisRequest request) raises (InvalidRequest);
+        string version();
+    };
+};

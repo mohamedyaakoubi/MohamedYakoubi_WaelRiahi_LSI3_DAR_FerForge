@@ -101,4 +101,16 @@ class ServerConfigTest {
                 "FERFORGE_ORGANIZER_CODE", CODE, "FERFORGE_HEDERA_TOPIC", "0.0.5678")));
         assertTrue(e.getMessage().startsWith("anchoring needs all of"));
     }
+
+    @Test
+    void theFairnessBridgeIsOffUnlessItsAddressIsGiven() {
+        assertTrue(ServerConfig.fromEnvironment(Map.of("FERFORGE_ORGANIZER_CODE", CODE)).bridge().isEmpty());
+        assertTrue(ServerConfig.fromEnvironment(Map.of("FERFORGE_ORGANIZER_CODE", CODE, "FERFORGE_BRIDGE", " ")).bridge().isEmpty());
+        var bridge = ServerConfig.fromEnvironment(Map.of("FERFORGE_ORGANIZER_CODE", CODE, "FERFORGE_BRIDGE", "bridge:7070")).bridge().orElseThrow();
+        assertEquals("bridge", bridge.getHostString());
+        assertEquals(7070, bridge.getPort());
+        assertTrue(bridge.isUnresolved(), "the name is looked up at each call: a restarted container has a new address");
+        assertEquals("FERFORGE_BRIDGE must look like bridge:7070", assertThrows(IllegalArgumentException.class,
+                () -> ServerConfig.fromEnvironment(Map.of("FERFORGE_ORGANIZER_CODE", CODE, "FERFORGE_BRIDGE", "bridge"))).getMessage());
+    }
 }
