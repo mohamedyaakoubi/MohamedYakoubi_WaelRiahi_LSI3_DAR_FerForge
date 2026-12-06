@@ -12,7 +12,8 @@ COPY gateway/target/ferforge-gateway.jar /app/ferforge-gateway.jar
 USER gateway
 ENV FERFORGE_GATEWAY_HOST=0.0.0.0 \
     FERFORGE_RECORD_FILE=/record/journal.jsonl \
-    FERFORGE_COMMENTS_FILE=/record/feedback.jsonl
+    FERFORGE_COMMENTS_FILE=/record/feedback.jsonl \
+    FERFORGE_DIGESTS_FILE=/record/digests.jsonl
 
 # Plain HTTP for the TLS proxy in front of it; never published to the internet directly.
 EXPOSE 8080

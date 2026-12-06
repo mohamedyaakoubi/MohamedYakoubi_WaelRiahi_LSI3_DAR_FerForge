@@ -208,7 +208,7 @@ final class GatewayApi {
         if (!answer.ok()) {
             return error(403, answer.reason());
         }
-        return ok(WebJson.write(Map.of("teamId", answer.teamId(), "evaluations", answer.evaluations())));
+        return ok(WebJson.write(Map.of("teamId", answer.teamId(), "evaluations", answer.evaluations(), "digests", answer.digests())));
     }
 
     private Answer recordPage(Map<String, List<String>> query) {

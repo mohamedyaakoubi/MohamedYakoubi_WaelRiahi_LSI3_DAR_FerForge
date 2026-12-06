@@ -12,8 +12,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import tn.fss.ferforge.common.crypto.Fingerprints;
 import tn.fss.ferforge.common.json.CanonicalJson;
+import tn.fss.ferforge.common.score.DigestPayload;
 
 /**
  * The texts of the approved feedback digests (design F14 b), one JSON line each, kept apart from the
@@ -31,11 +31,7 @@ public final class DigestBook implements AutoCloseable {
 
     /** What a digest's fingerprint covers: its round, its team and its sentences with their sources. */
     public static String fingerprint(String roundId, String teamId, List<Map<String, String>> sentences) {
-        Map<String, Object> covered = new LinkedHashMap<>();
-        covered.put("roundId", roundId);
-        covered.put("teamId", teamId);
-        covered.put("sentences", sentences);
-        return Fingerprints.sha256Hex(CanonicalJson.write(covered).getBytes(StandardCharsets.UTF_8));
+        return DigestPayload.fingerprint(roundId, teamId, sentences); // the gateway checks digests with the same formula
     }
 
     @SuppressWarnings("unchecked")

@@ -22,10 +22,11 @@ import tn.fss.ferforge.common.json.CanonicalJson;
 final class FeedbackAccess {
 
     /** The outcome: comments for a team, or the reason they are refused. */
-    record Answer(boolean ok, String reason, String teamId, List<Map<String, Object>> evaluations) {
+    record Answer(boolean ok, String reason, String teamId, List<Map<String, Object>> evaluations,
+                  List<Map<String, Object>> digests) {
 
         static Answer refused(String reason) {
-            return new Answer(false, reason, "", List.of());
+            return new Answer(false, reason, "", List.of(), List.of());
         }
     }
 
@@ -69,6 +70,14 @@ final class FeedbackAccess {
             e.put("bonus", new TreeMap<>(words.bonus()));
             evaluations.add(e);
         }
-        return new Answer(true, "", reviewer.ownTeam(), evaluations);
+        // the organizer's approved digests of the team, for closed rounds, in round order (design F14 b)
+        List<Map<String, Object>> digests = new ArrayList<>();
+        new java.util.TreeSet<>(record.scores().stream().map(RecordView.Score::roundId).toList()).forEach(roundId -> {
+            List<String> sentences = record.digest(roundId, reviewer.ownTeam());
+            if (!sentences.isEmpty() && roundClosed.test(roundId)) {
+                digests.add(Map.of("roundId", roundId, "sentences", sentences));
+            }
+        });
+        return new Answer(true, "", reviewer.ownTeam(), evaluations, digests);
     }
 }
