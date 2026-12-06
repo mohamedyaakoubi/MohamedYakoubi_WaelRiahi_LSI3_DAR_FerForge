@@ -35,6 +35,17 @@ class OrganizerCliTest {
     }
 
     @Test
+    void aRoundCanBePlannedWithKReviewersPerTeam() throws Exception {
+        assertEquals(Map.of("roundId", "R1", "durationSeconds", 600, "reviewersPerTeam", 3, "teams", List.of("team-01")),
+                OrganizerCli.parse(new String[] {"open-round", "R1", "600", "--reviewers", "3", "team-01"}).arguments());
+        assertEquals(Map.of("reviewersPerTeam", 2), OrganizerCli.parse(new String[] {"plan", "2"}).arguments());
+        assertEquals(Map.of("reviewersPerTeam", 2, "teams", List.of("team-01", "team-02")),
+                OrganizerCli.parse(new String[] {"plan", "2", "team-01", "team-02"}).arguments());
+        assertEquals("usage: plan REVIEWERS-PER-TEAM [TEAM...]",
+                assertThrows(IllegalArgumentException.class, () -> OrganizerCli.parse(new String[] {"plan"})).getMessage());
+    }
+
+    @Test
     void issueCodesTakesOwnTeamsAndAValidity() throws Exception {
         var request = OrganizerCli.parse(new String[] {"issue-codes", "codes.csv", "--hours", "48", "rev-1:team-01", "judge-1"});
         assertEquals(Path.of("codes.csv"), request.codesFile());
@@ -46,7 +57,7 @@ class OrganizerCliTest {
 
     @Test
     void missingArgumentsShowTheUsage() {
-        assertEquals("usage: open-round ROUND SECONDS [TEAM...]",
+        assertEquals("usage: open-round ROUND SECONDS [--reviewers K] [TEAM...]",
                 assertThrows(IllegalArgumentException.class, () -> OrganizerCli.parse(new String[] {"open-round", "R1"})).getMessage());
         assertEquals("unknown command delete",
                 assertThrows(IllegalArgumentException.class, () -> OrganizerCli.parse(new String[] {"delete"})).getMessage());

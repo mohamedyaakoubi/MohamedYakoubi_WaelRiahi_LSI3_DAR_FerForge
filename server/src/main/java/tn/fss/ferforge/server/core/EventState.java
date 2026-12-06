@@ -1,5 +1,6 @@
 package tn.fss.ferforge.server.core;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,6 +33,8 @@ final class EventState {
     private final Set<String> roundIds = new HashSet<>();
     private RoundRecord lastRound;
     private long lastMillis;
+    /** The current round's plan (design F9): judge to the teams they review; empty when every judge reviews every team. */
+    private Map<String, List<String>> assignment = Map.of();
 
     EventState(RecordWriter record, Clock clock) {
         this.record = record;
@@ -78,14 +81,35 @@ final class EventState {
         return entry;
     }
 
-    Journal.Entry openRound(String roundId, List<String> teams, int seconds, long seq) {
+    /** {@code plan} is empty when every enrolled judge reviews every team of the round. */
+    Journal.Entry openRound(String roundId, List<String> teams, int seconds, long seq, Map<String, List<String>> plan) {
         String nonce = Round.newNonce();
-        Map<String, Object> payload = Map.of("seq", seq, "roundId", roundId, "teams", teams, "durationSeconds", seconds,
-                "openedMillis", clock.wallMillis(), "nonce", nonce);
+        Map<String, Object> payload = new HashMap<>(Map.of("seq", seq, "roundId", roundId, "teams", teams,
+                "durationSeconds", seconds, "openedMillis", clock.wallMillis(), "nonce", nonce));
+        if (!plan.isEmpty()) {
+            payload.put("assignment", plan); // the plan is part of the round: a restart restores it (T59)
+        }
         Journal.Entry entry = record.append("round-opened", payload);
         roundIds.add(roundId);
         round = Round.open(roundId, teams, seconds, nonce, clock);
+        assignment = Map.copyOf(plan);
         return entry;
+    }
+
+    /** Whether the current round's plan lets this judge evaluate this team (always, in a round without a plan). */
+    boolean assigned(String judgeId, String teamId) {
+        return assignment.isEmpty() || assignment.getOrDefault(judgeId, List.of()).contains(teamId);
+    }
+
+    /** The current round's teams this judge owes an evaluation: the plan's, or every team but their own. */
+    List<String> owedBy(String judgeId, String ownTeam) {
+        if (round == null) {
+            return List.of();
+        }
+        if (!assignment.isEmpty()) {
+            return assignment.getOrDefault(judgeId, List.of());
+        }
+        return round.teams().stream().filter(team -> !team.equals(ownTeam)).toList();
     }
 
     void extend(String roundId, int extraSeconds, String reason, long seq) {
@@ -146,6 +170,11 @@ final class EventState {
     @SuppressWarnings("unchecked")
     void replayRoundOpened(Map<String, Object> p) {
         roundIds.add((String) p.get("roundId"));
+        Map<String, List<String>> plan = new HashMap<>();
+        if (p.get("assignment") instanceof Map<?, ?> recorded) {
+            recorded.forEach((judge, teams) -> plan.put((String) judge, List.copyOf((List<String>) teams)));
+        }
+        assignment = Map.copyOf(plan);
         lastRound = new RoundRecord((String) p.get("roundId"), (List<String>) p.get("teams"),
                 ((Number) p.get("durationSeconds")).longValue(), ((Number) p.get("openedMillis")).longValue(),
                 (String) p.get("nonce"), 0, false);

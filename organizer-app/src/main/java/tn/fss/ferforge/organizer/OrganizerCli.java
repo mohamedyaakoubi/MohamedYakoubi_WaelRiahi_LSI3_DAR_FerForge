@@ -23,10 +23,12 @@ import tn.fss.ferforge.common.security.SerialFilters;
  * issue-codes CODES.csv [--hours N] JUDGE[:OWN-TEAM]...
  * revoke-code JUDGE
  * set-on-time TEAM true|false
- * open-round ROUND SECONDS [TEAM...]
+ * open-round ROUND SECONDS [--reviewers K] [TEAM...]
+ * plan REVIEWERS-PER-TEAM [TEAM...]
  * extend-round ROUND SECONDS REASON...
  * close-round ROUND
  * status
+ * progress
  * </pre>
  *
  * Environment: {@code FERFORGE_HOST} (default localhost), {@code FERFORGE_ORGANIZER_PROFILE}
@@ -41,7 +43,7 @@ public final class OrganizerCli {
         RmiTimeouts.install(); // calls end after a time limit instead of waiting on a dead connection
         if (args.length == 0) {
             System.err.println("commands: enroll, create-event, issue-codes, revoke-code, set-on-time, open-round, "
-                    + "extend-round, close-round, status");
+                    + "extend-round, close-round, status, progress, plan");
             System.exit(2);
         }
         Map<String, String> env = System.getenv();
@@ -103,11 +105,23 @@ public final class OrganizerCli {
                 a.put("onTime", Boolean.parseBoolean(rest.get(1)));
             }
             case "open-round" -> {
-                need(rest, 2, "open-round ROUND SECONDS [TEAM...]");
+                need(rest, 2, "open-round ROUND SECONDS [--reviewers K] [TEAM...]");
                 a.put("roundId", rest.get(0));
                 a.put("durationSeconds", Integer.parseInt(rest.get(1)));
-                if (rest.size() > 2) {
-                    a.put("teams", rest.subList(2, rest.size()));
+                List<String> teams = rest.subList(2, rest.size());
+                if (teams.size() >= 2 && teams.get(0).equals("--reviewers")) {
+                    a.put("reviewersPerTeam", Integer.parseInt(teams.get(1)));
+                    teams = teams.subList(2, teams.size());
+                }
+                if (!teams.isEmpty()) {
+                    a.put("teams", teams);
+                }
+            }
+            case "plan" -> {
+                need(rest, 1, "plan REVIEWERS-PER-TEAM [TEAM...]");
+                a.put("reviewersPerTeam", Integer.parseInt(rest.get(0)));
+                if (rest.size() > 1) {
+                    a.put("teams", rest.subList(1, rest.size()));
                 }
             }
             case "extend-round" -> {

@@ -13,7 +13,8 @@ import tn.fss.ferforge.common.dto.SignedCommand;
  * <p>Commands and their arguments: {@code create-event} (eventId, title, teams [{id, name,
  * onTime}], grid), {@code issue-codes} (judges [{judgeId, ownTeam}], validityHours),
  * {@code revoke-code} (judgeId), {@code set-on-time} (teamId, onTime), {@code open-round}
- * (roundId, durationSeconds, optional teams), {@code extend-round} (roundId, extraSeconds,
+ * (roundId, durationSeconds, optional teams, optional reviewersPerTeam: a plan of k reviewers per
+ * team, design F9), {@code plan} (reviewersPerTeam, optional teams: a preview), {@code extend-round} (roundId, extraSeconds,
  * reason), {@code close-round} (roundId), {@code status} (none), {@code progress} (none).
  */
 public interface OrganizerService extends Remote {
