@@ -15,6 +15,7 @@
         <module>common</module>
         <module>messaging</module>
         <module>server</module>
+        <module>desktop-ui</module>
         <module>judge-app</module>
         <module>projector-app</module>
         <module>judge-bot</module>
