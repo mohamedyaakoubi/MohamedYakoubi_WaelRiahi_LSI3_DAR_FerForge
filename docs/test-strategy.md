@@ -1,36 +1,36 @@
 # Fer forgé: test strategy
 
-The aim is to find faults before they are built in, instead of chasing them afterwards.
+The project uses **shift-left testing**: faults are looked for at design time and in tests written before the code, not after release. In practice that means threat modeling and a failure mode analysis before each slice, **test-driven development (TDD)** for every guard, and **mutation testing** to check that the tests really catch faults.
 
-## 1. Before code: write down what can go wrong
+## 1. Before code: threat modeling and failure mode analysis
 
 For every slice, before writing code:
 
 1. List the slice's requirements by id ([design §2](design.md#2-requirements)).
-2. Add its threat rows to the [threat model](threat-model.md) (STRIDE).
-3. Add failure rows: what can go wrong at each remote call or message (network cut in the middle of a call, broker down, registry down, a message delivered twice or late, two clients acting at the same moment, a slow answer, invalid input), the effect, and the defence.
-4. Turn every row into a test, and write the test first. It must fail on the code before the change.
+2. **Threat modeling with STRIDE** (spoofing, tampering, repudiation, information disclosure, denial of service, elevation of privilege): add the slice's rows to the [threat model](threat-model.md).
+3. **Failure mode and effects analysis (FMEA)**, in a light form: for each remote call or message, what can fail (network cut in the middle of a call, broker down, registry down, a message delivered twice or late, two clients acting at the same moment, a slow answer, invalid input), its effect, and the defence.
+4. **TDD (red, green, refactor):** every row becomes a test written first. It must fail on the code before the change (red), pass after it (green), and only then is the code cleaned up.
 
-## 2. Test layers
+## 2. Test levels
 
-| Layer | Tool | What it proves |
+| Level | Tool | What it proves |
 |---|---|---|
-| Unit | JUnit 6 | Rules: score ranges, deadlines, signatures, fingerprints, fairness formulas |
-| Randomized rules | JUnit with fixed seeds | Invariants over many generated cases (for example: a score is counted at most once whatever the order and repetition of deliveries); the seed is printed so a failure can be replayed |
-| Concurrency | JUnit, many threads, repeated runs | Shared state under parallel submissions: no lost or double score, no submission accepted after the close |
-| Integration with real middleware | Embedded ActiveMQ broker, RMI registry on a free port, Testcontainers 2.x | The real protocols, not fakes |
-| Network faults | Testcontainers Toxiproxy | Latency, cut connections, slow peers |
-| Mutation testing | PIT | The tests catch planted small bugs; at least 70% on each slice's core classes |
-| Security | JUnit | Deserialization filter refuses unknown classes, tampered records are detected, replays refused, date changes do not move a deadline |
-| End to end on real machines | Cloud machine, laptops on the private network, a clean Windows sandbox, judge bots | The walking skeleton and every network slice on more than one machine |
-| Load and delay | Judge bots and WebSocket clients | 30 judges and 100 viewers; median and 95th percentile delay from "send" to "shown" |
+| Unit testing | JUnit 6 | Rules: score ranges, deadlines, signatures, fingerprints, fairness formulas |
+| Randomized testing with fixed seeds | JUnit, `java.util.Random` with a printed seed | Invariants over many generated cases (for example: a score is counted at most once whatever the order and repetition of deliveries); the seed lets a failure be replayed |
+| Concurrency testing | JUnit, thread pools and latches, repeated runs | Shared state under parallel submissions: no lost or double score, no submission accepted after the close (`ScoringConcurrencyTest`) |
+| Integration testing with real middleware | Embedded ActiveMQ broker, an RMI registry on a free port, embedded PostgreSQL | The real protocols, not mocks |
+| Fault injection | A reset of the cloud machine, `docker pause` on the server, a stuck JMS subscriber, RMI time limits | What a judge sees when the server vanishes, freezes or a screen stops reading (`docs/load-test.md` section 4, `BrokerSetupTest`, `RmiTimeoutsTest`) |
+| Mutation testing | PIT | The tests catch planted small faults; at least 70% on each module's core classes |
+| Security testing | JUnit | The deserialization filter refuses unknown classes, tampered records are detected, replays refused, date changes do not move a deadline |
+| End-to-end testing on real machines | The cloud machine, laptops on the private network, Windows Sandbox (a clean copy of Windows), judge bots | The **walking skeleton** (a thin path through every component, built first) and every network slice on more than one machine |
+| Load testing | Judge bots and WebSocket clients (`load-test` module) | 30 judges and 100 viewers; median and 95th percentile delay from "send" to "shown" |
 
 ## 3. Rules
 
-- A check that has never been seen to fail is not trusted: each new guard is made to fail once on purpose.
-- Tests run on exactly what is committed (the staged state), never only on the working folder.
-- Measurements are saved as files with their date, the machine and the command that produced them.
-- A green run on one machine says nothing about another: network slices are run on at least two.
+- **Negative controls:** a check that has never been seen to fail is not trusted, so each new guard is made to fail once on purpose.
+- **Pre-commit testing of the staged state:** tests run on exactly what is committed, never only on the working folder.
+- **Reproducible measurements:** results are saved as files with their date, the machine and the command that produced them.
+- **Multi-machine runs:** a green run on one machine says nothing about another, so network slices run on at least two.
 
 ## 4. Definition of done
 

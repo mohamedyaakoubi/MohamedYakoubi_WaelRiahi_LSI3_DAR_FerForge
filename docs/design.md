@@ -70,23 +70,9 @@ Every requirement has a stable id. Tests, commits, pull requests and decision re
 
 ### 3.2 Network
 
-```
- laptops (judge, organizer, projector)              browsers
-        |  private network (Tailscale)                 | HTTPS / WSS
-        |  RMI, JMS, UDP inside WireGuard (ADR 0020)   |
-        v                                              v
- +--------------------------- cloud machine ------------------------------+
- | score server --JMS--> web gateway           anchor worker --> Hedera    |
- |      |  ^                                                      testnet  |
- |      | TCP (internal)                                                    |
- |      v                                                                   |
- | CORBA bridge --CORBA (IIOP)--> Python fairness service                  |
- | score server --HTTPS--> Gemini (metered helpers, ADR 0019)               |
- +------------------------------------------------------------------------+
-        | copy of the record (TLS)
-        v
-      Neon PostgreSQL (off-site copy)
-```
+![The programs of Fer forgé, where each runs, and what carries each link](diagrams/architecture.png)
+
+The drawing is made by [`diagrams/make_architecture.py`](diagrams/make_architecture.py); [`diagrams/architecture.drawio`](diagrams/architecture.drawio) opens in draw.io.
 
 RMI, JMS, CORBA and UDP ports are reachable only inside the cloud machine's container network and over the private network. Only the web gateway faces the internet, over HTTPS.
 
@@ -214,11 +200,14 @@ What each kind of data is, where it lives and how it is protected (ASVS v5.0.0-1
 
 The gateway is the only part meant to face the internet. It holds no secret and no state that matters: everything it shows comes from the score server, and it can be restarted at any time.
 
-```
- browser --HTTPS, WSS--> TLS proxy --HTTP--> web gateway --RMI--> score server (round, enroll, submit)
-                                                 ^  ^----JMS----- ranking topic
-                                                 |--- two files, read-only: the record, the comments
-                                                 '--- Hedera testnet mirror node (public, read-only)
+```mermaid
+flowchart LR
+  browser["Browser"] -- "HTTPS, WSS" --> proxy["TLS proxy, the Cloudflare tunnel"]
+  proxy -- "HTTP" --> gateway["Web gateway"]
+  gateway -- "RMI: round, enroll, submit" --> server["Score server"]
+  server -- "JMS: ranking topic" --> gateway
+  files["The record and the comments,<br/>two files, read-only"] --> gateway
+  mirror["Hedera testnet mirror node,<br/>public, read-only"] --> gateway
 ```
 
 | Path | What it gives |

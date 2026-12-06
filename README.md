@@ -1,204 +1,185 @@
-<p align="center">
-  <img src="docs/images/wrought-iron-gate.jpg" width="720" alt="A black wrought-iron gate with scrolls, rosettes and two urn shapes, set between red brick pillars, in front of a white church wall and a blue sky">
-</p>
+<div align="center">
+
+<img src="docs/images/gate-logo.jpg" alt="A black wrought-iron gate with scrolls and rosettes in front of a white church wall" width="160">
 
 # Fer forgé
 
-A distributed jury system for hackathons and class peer reviews. Judges score teams from their own laptops, every screen shows the new ranking a moment later, and nobody, the organizers included, can change or drop a score afterwards without the audit showing it.
+**A jury system for hackathons and class peer reviews, where every score is signed and nobody can change it afterwards without the audit showing it.**
 
-"Fer forgé" is French for wrought iron.
+[![CI](https://github.com/mohamedyaakoubi/MohamedYakoubi_WaelRiahi_LSI3_DAR_FerForge/actions/workflows/ci.yml/badge.svg)](https://github.com/mohamedyaakoubi/MohamedYakoubi_WaelRiahi_LSI3_DAR_FerForge/actions/workflows/ci.yml)
+[![Java 25](https://img.shields.io/badge/Java-25-2b3a4a)](pom.xml)
+[![JavaFX 25](https://img.shields.io/badge/JavaFX-25-2b3a4a)](pom.xml)
+[![Python 3.14](https://img.shields.io/badge/Python-3.14-2b3a4a)](deploy/fairness.Dockerfile)
+[![RMI · JMS · CORBA · UDP](https://img.shields.io/badge/RMI%20%C2%B7%20JMS%20%C2%B7%20CORBA%20%C2%B7%20UDP-course%20technologies-2b3a4a)](#how-it-works)
+[![Hedera: testnet](https://img.shields.io/badge/Hedera-testnet-2b3a4a)](https://hashscan.io/testnet/topic/0.0.11766142)
+[![Licence: Apache 2.0](https://img.shields.io/badge/Licence-Apache%202.0-2b3a4a)](LICENSE)
 
-- Live page: https://ferforge.mohamedyaakoubi.com
-- Repository: https://github.com/mohamedyaakoubi/MohamedYakoubi_WaelRiahi_LSI3_DAR_FerForge
+[What it looks like](#what-it-looks-like) · [How it works](#how-it-works) · [Use it for a real event](#use-it-for-a-real-event) · [Run it](#run-it) · [Tests](#tests) · [Security](SECURITY.md)
 
-Mini project of the course *Développement d'applications réparties* (distributed applications), LSI 3, Faculté des Sciences de Sfax, 2026-2027.
+</div>
 
-## Contents
+> [!NOTE]
+> **State on 7 December 2026.** Every part runs on one Google Cloud machine: the score server, the web gateway, the CORBA bridge and the Python fairness service. The public page is online, and its address is in this repository's description. The server holds a demonstration event of six invented teams and 21 evaluations; its record checks out against the fingerprints published on the Hedera testnet. The load test of 30 judges and 100 viewers has run on a laptop, not yet against the cloud machine.
 
-1. [What it does](#what-it-does)
-2. [Who uses what](#who-uses-what)
-3. [Using it for a real event](#using-it-for-a-real-event)
-4. [Architecture](#architecture)
-5. [Build and run it yourself](#build-and-run-it-yourself)
-6. [Security in short](#security-in-short)
-7. [Testing in short](#testing-in-short)
-8. [Project management](#project-management)
-9. [Team](#team)
-10. [Credits](#credits)
+> [!IMPORTANT]
+> **The one rule that comes first.** A judge's signed score reaches every screen a moment later, and nobody, the organizers included, can change or drop it afterwards without the audit showing where.
+
+## What it looks like
+
+**The organizer console, after a fairness analysis.** Every organizer task is a form in one of four tabs; the results appear on the right.
+
+<img src="docs/images/console-results.png" alt="The organizer console with four tabs on the left (Event, Codes, Round, Results), the judges and their progress on the right, and below them the fairness flags of round R1, the first saying the winner is not certain" width="100%">
+
+**The judge app.** The form is built from the teacher's grid, with the French wording under each criterion. On the left, the evaluation already received, with its place in the record.
+
+<img src="docs/images/judge-app.png" alt="The judge app connected to the cloud machine: the evaluation form for the team Atlas Mesh, and on the left Zitouna Queue marked Received, record entry 35, receipt verified" width="100%">
+
+**The public page.** The live ranking, and what the check of the record found.
+
+<p>
+<img src="docs/images/web-ranking.png" alt="The public page's live ranking: six teams by average, two tied teams sharing rank 4, a Live marker and the round's time left" width="49%">
+<img src="docs/images/web-audit.png" alt="The public page's audit status: the record checks out, 21 of 21 judge signatures valid, 183 fingerprints on the Hedera testnet matching the record" width="49%">
+</p>
+
+## Why it exists
+
+- A ranking kept in a spreadsheet on the organizer's laptop can be edited after the fact, and nobody would know.
+- A shared form shows the result, but not who changed what, or when.
+- A strict judge pulls down every team they score, and with few evaluations per team, two neighbours in a ranking may not really differ.
 
 ## What it does
 
-The behaviour that comes first: **a signed score reaches every screen within moments, and it cannot be changed afterwards without the audit showing it.**
+| For | It lets them |
+|---|---|
+| An organizer | Create the event, give out one-time codes, open and close rounds, see who is online, run the fairness analysis, and choose the ranking that counts, all from the organizer console |
+| A judge | Score teams from a desktop app, with a signed receipt for each score |
+| A classmate in a peer review | Score other teams from a browser with nothing to install, and read the comments about their own team after the round |
+| Everyone in the room | Follow the live ranking on the projector |
+| Anyone | Follow the ranking on the public page, and check the record with a free tool, with no password and no server |
 
-- **Signed scores.** Each judge's app makes its own key pair. Every evaluation is signed with the judge's private key (Ed25519, a digital signature method), so nobody can send a score in a judge's name.
-- **A record that shows changes.** The server appends each accepted score to a record in which every entry holds the fingerprint (hash) of the entry before it, a "hash chain". Changing or removing one entry breaks every fingerprint after it.
-- **Public fingerprints.** Every 10 seconds while the record grows, and at once when a round opens, is extended or closes, the server posts the record's latest fingerprint to the Hedera testnet, a public ledger. Only the fingerprint goes there, never a score or a name. A record rewritten after that moment no longer matches the ledger.
-- **Live ranking.** The new ranking is pushed to the room's projector, the organizer's console and the public web page. From a laptop in Tunisia to the cloud machine in Milan, one judge's score reached the ranking in 124 ms at the median and 430 ms at the 95th percentile ([docs/load-test.md](docs/load-test.md), section 6).
+- **Signed scores.** Every evaluation is signed with the judge's own key (Ed25519, a digital signature method). The server answers with a signed receipt.
+- **A record that shows changes.** Each record entry holds the fingerprint (SHA-256 hash) of the entry before it, a hash chain. The latest fingerprint is published on the Hedera testnet, a public ledger, so even a record rebuilt from scratch fails the audit.
 - **The server's clock decides.** Deadlines are measured on the server, never on a judge's laptop.
-- **Nothing lost when the network stops.** A judge's evaluations wait on the laptop and leave by themselves when the server is back.
-- **Who is here.** Each judge's app sends a signed heartbeat every 2 seconds, so the organizer sees who is online and what each judge still owes.
-- **A fairness check.** A separate analysis looks for harsh or lenient judges and for close rankings. It only raises flags: the organizer decides which ranking counts, with a reason, and that choice is recorded.
-- **Capped AI advice.** An AI model (Gemini 3.8 Flash on Google's Vertex AI) may point out a comment that disagrees with its score, draft a summary of a team's comments, or explain the fairness results in plain words. It never changes a score, a ranking or a fairness flag. Its spending is capped inside our own server.
+- **Nothing lost when the network stops.** Evaluations wait on the laptop and leave by themselves when the server is back, and each counts once.
+- **A fairness check.** A Python service estimates how strict each judge is and how certain each rank is. It only raises flags; the organizer decides, and the choice is recorded.
+- **AI helpers that only advise.** Gemini points out a comment that does not fit its score, and drafts summaries the organizer approves. It never changes a score or a ranking, and its spending is capped in the server.
 
-## Who uses what
+## How it works
 
-| Person | Tool | What they do |
+![The programs of Fer forgé: the judge app, the organizer console and the projector on the laptops of the private network; the score server, the web gateway, the tunnel connector, the CORBA bridge and the Python fairness service on the cloud machine; the Hedera testnet, Neon, Gemini, the browsers and the public page outside](docs/diagrams/architecture.png)
+
+The drawing is made by [docs/diagrams/make_architecture.py](docs/diagrams/make_architecture.py); [architecture.drawio](docs/diagrams/architecture.drawio) opens in draw.io.
+
+The path of one score:
+
+1. The judge app signs the evaluation with the judge's key and saves it in an outbox file on the laptop.
+2. It calls the server's score service through **RMI**, found by its name through **JNDI**.
+3. The server checks the signature, that the round is still open by its own clock, and that the team is not the judge's own team.
+4. It adds the evaluation to the record, writes it to disk, and returns a signed receipt.
+5. It publishes the new ranking once on a **JMS** topic. The broker pushes it to every projector, organizer console and the web gateway, which passes it to browsers over WebSocket.
+6. On their own threads, the server publishes the record's fingerprint on the Hedera testnet and copies the new entries to Neon.
+
+Each laptop also sends a signed **UDP** heartbeat every 2 seconds, so the organizer sees who is online. For the fairness analysis, the server sends one JSON line over a **TCP** socket to a small Java 8 bridge, which calls the Python service through **CORBA**.
+
+| Course technology | Its job here |
+|---|---|
+| RMI and its registry | Commands from the apps to the server; the signed receipt comes back in the same call |
+| JNDI | The apps find the server's services by name |
+| JMS (ActiveMQ) | The live ranking and presence, sent once to every screen |
+| UDP sockets | Heartbeats: small, frequent, and a lost one is replaced 2 seconds later |
+| TCP socket | One JSON line each way between the server (Java 25) and the bridge (Java 8) |
+| CORBA | Java calls the Python fairness service, both generated from one IDL contract |
+| Threads | Anchoring, the off-site copy, the analysis and AI calls run beside the scoring path |
+| Docker | One container per server program |
+| TLS | Every link that leaves the private network |
+
+## Tech stack
+
+| Part | Built with | Why |
 |---|---|---|
-| Organizer | Organizer console (desktop window) | Creates the event, gives out one-time codes, opens and closes rounds, watches who is here, runs the fairness analysis, chooses the final ranking |
-| Judge (hackathon jury) | Judge app (desktop window) | Scores teams with the event's grid, signed and sent from the laptop |
-| Peer reviewer (classmate) | Public web page, "Peer review" | Scores other teams with the teacher's grid, signed in the browser; after the round, reads the comments about their own team |
-| Everyone in the room | Projector app | The live ranking on the big screen |
-| Viewers | Public web page, "Live ranking" and "Audit status" | Follow the ranking, and see whether the record checks out against the public ledger |
-| Anyone with a copy of the record | Audit tool (command line) | Checks every fingerprint and signature, with no secret and no server |
+| Score server, web gateway, tools | Java 25, Maven | The course technologies are spoken by Java programs |
+| Desktop apps | JavaFX 25, AtlantaFX | Windows for the people in the room, light and dark themes, text contrast at least 7:1 |
+| Messaging | ActiveMQ 6.4 | JMS publish and subscribe, embedded in the server |
+| Fairness analysis | Python 3.14, numpy, omniORBpy | The statistics, reached through CORBA |
+| CORBA bridge | Java 8 and its ORB | The CORBA classes left the JDK in Java 11 |
+| Public page | TypeScript, Vite, Tabler styles | A static page with nothing to install for viewers |
+| Ledger | Hedera testnet | A public clock and fingerprints nobody in the event controls |
+| Off-site copy | Neon PostgreSQL | A second copy of the record, restored once to prove it |
+| AI helpers | Gemini on Vertex AI | Advice and drafts, capped per judge and per day |
+| Hosting | Google Cloud, Docker, Tailscale, Cloudflare tunnel, Vercel | One small machine; no port of it faces the internet |
 
-## Using it for a real event
+Security is described in [SECURITY.md](SECURITY.md).
 
-This part is for an organizer who is not a programmer. You need the organizer console, the address of the server, and the **bootstrap code**: a one-time code chosen by whoever started the server, used once to tie your console to the organizer role.
+## Use it for a real event
+
+You need the organizer console, the server's address, and the **bootstrap code**: a one-time code chosen by whoever started the server, used once to tie your console to the organizer role.
 
 ### Organizer: the console
 
-**First time only.**
+<img src="docs/images/console-codes.png" alt="The organizer console's Codes tab: one reviewer per team filled in by Fill the list, codes valid for 168 hours, and the button Issue the codes to a file" width="70%">
 
-1. Start the organizer console, type the server's address and press **Connect**.
-2. Type the bootstrap code and press **Enroll as organizer**. Your console makes a private key and the server binds the organizer role to it. The code cannot be used again. Your key stays in a file in your user folder (`.ferforge`); keep it, it is your organizer identity.
+**First time only.** Start the console, type the server's address and press **Connect**. Type the bootstrap code and press **Enroll**. Your console makes a private key, kept in the `.ferforge` folder of your user folder; it is your organizer identity.
 
-The console has four tabs. Work through them in order.
+Then work through the four tabs in order.
 
-**Tab "1. Event"**
-
-1. Type the event's title.
-2. Pick the grading grid from the list:
-   - "Course peer review (DAR grid of the teacher)": the teacher's grid for this course, criterion by criterion, with the teacher's French wording under each English label.
-   - "Hackathon jury": a grid for a jury of judges.
-3. Type the teams, one per line.
-4. Press **Create the event**. The teams get the ids `team-01`, `team-02` and so on, in the order you typed them.
-
-**Tab "2. Codes"**
-
-Each reviewer or judge needs a one-time code to enroll.
-
-1. Fill the list of reviewers, one per line, as `id, own team` (for example `rev-01, team-03`). A reviewer can never evaluate their own team. A judge of a hackathon jury has no team: give the id only.
-2. For a peer review, the helper fills the list for you: type the number of **Reviewers per team** and press **Fill the list**.
-3. Set **Codes valid for (hours)**.
-4. Press **Issue the codes to a file...** and choose where to save the file. The codes are written to that file only and are never shown on screen. Give each person their own code, privately.
-5. If a code was given to the wrong person, select it and press **Cancel the code** before it is used.
-
-**Tab "3. Round"**
-
-A round is the time window in which evaluations are accepted.
-
-1. Type a round id (for example `R1`) and its length, in minutes, hours or days (up to 30 days).
-2. Optional: type the number of reviewers per team. The server then plans who reviews whom: each team gets exactly that number of reviewers, nobody gets their own team, and the work is spread evenly. Without it, every reviewer owes every team except their own.
-3. Press **Open**. The judges' apps and the web form show the form at once.
-4. If people need more time, use **Extend** with a reason. The reason is written to the record.
-5. Mark a team **late** or **on time**. In the course grid this sets the deadline point.
-6. Press **Close** to end the round early. Otherwise it closes by itself when its time is up, by the server's clock.
-
-**Tab "4. Results"**
-
-1. Press **Run the fairness analysis**. It looks at all the scores of the round and raises flags, for example a judge much harsher than the others, or two teams whose order is not certain. It changes nothing.
-2. Press **Save the report** to keep the full analysis as a file.
-3. Choose the ranking that counts: the **raw** ranking (plain averages) or the **adjusted** ranking (corrected for harsh and lenient judges). Give a reason. The choice is recorded once per round, with the fingerprint of the report it is based on.
-4. Optional: ask for the **AI summary**, which explains the analysis in plain words. Its numbers are copied from the analysis, not made up by the model.
-5. Optional: for each team, ask for a **draft of the comment summary**. Every sentence of the draft links to the comment it came from. Read it, then **approve** it. A team sees the summary only after you approve it.
-
-The console also shows who is here (from the heartbeats) and how many evaluations each judge has done out of those owed in the current round.
+1. **Event.** Type the title, pick the grid ("Course peer review (DAR grid of the teacher)" or "Hackathon jury"), type the teams one per line, and press **Create the event**. The teams get the ids `team-01`, `team-02` and so on, in the order typed.
+2. **Codes.** List who reviews, one per line, as `id, own team` (for example `rev-01, Distributed chat`); a hackathon judge has no team, so give the id only. For a peer review, type the number of reviewers per team and press **Fill the list**. Set how long the codes stay valid, then press **Issue the codes to a file...**. The codes go into that file only, never on screen. Give each person only their own line. To cancel a code that was not used yet, type the reviewer's id and press **Cancel the code**.
+3. **Round.** Type a round id (for example `R1`) and its length in minutes, hours or days, up to 30 days. Optionally type a number of reviewers per team: the server then plans who reviews whom, and nobody gets their own team. Press **Open**. **Extend** gives more time, with a reason that is recorded. Mark a team **late** or **on time** for the grid's deadline point. **Close** ends the round early; otherwise the server's clock closes it.
+4. **Results.** Press **Run the fairness analysis**: the flags appear on the right, and nothing is changed. **Save the report...** keeps the full analysis. After the close, choose the **raw** or **adjusted** ranking with a reason and press **Record this choice**. The AI buttons write a plain-words summary of the results, and a draft summary of the comments each team received; read the draft, then press **Approve it for the team**.
 
 ### Judge: the desktop app
 
 1. Start the judge app, type the server's address and press **Connect**.
-2. Type your one-time code and press **Enroll**. Your app makes your key pair, and from then on it also remembers the server's key: a server with another key is refused.
-3. Pick a team, fill in the form and press **Sign and send**.
-4. The list under the form shows each evaluation of the round:
-   - **Received**: the server recorded it; the line shows its record entry and that its receipt was verified.
-   - **Waiting**: saved on your laptop, not sent yet (for example the network is down). It leaves by itself when the server is back. A red line warns you if one still waits near the close of the round.
-   - **Refused**: the server said no, with the reason (for example the round is closed, or this team was already evaluated).
-   - **Not verified**: the server's answer could not be checked. Tell the organizer.
-
-The form follows the grid. A comment becomes required for a mark of 0, a full mark, or a mark below half the criterion's maximum.
+2. Type your one-time code and press **Enroll**. Your app makes your key and remembers the server's key: a server with another key is refused.
+3. Pick a team, fill in the form and press **Sign and send**. A comment is required for a mark of 0, a full mark, or a mark below half the criterion's maximum.
+4. Each evaluation of the round shows its state: **Received** (recorded, receipt verified), **Waiting** (saved on the laptop, sent when the server is back), **Refused** (with the reason) or **Not verified** (tell the organizer).
 
 ### Peer reviewer: the web page
 
-1. Open the live page and go to **Peer review**.
-2. Type the one-time code the organizer gave you and press **Enroll this browser**. Your browser makes a private key that never leaves it.
-3. Choose a team (never your own) and fill in the form:
-   - a score for each criterion of the teacher's grid, with the teacher's exact French wording under each one;
-   - a comment is optional, but required for a score of 0, a full mark, or a score below half the criterion's maximum;
-   - the final comment is required, in two parts: **What works** and **What to improve**, each at least one real sentence;
-   - the excellence bonus boxes are optional, each with a one-line justification.
-4. Press **Sign and send**. Your evaluations are also saved in your browser; sending one again uses the same signature, and the server counts it once.
-5. After the round is closed, the same page shows the comments about your own team, without reviewer names. Reviewers are anonymous to the team they review; the teacher can see who wrote what.
+<img src="docs/images/web-peer.png" alt="The public page's Peer review tab: a field for the 24-letter one-time code and the button Enroll this browser" width="60%">
 
-Supported browsers: Chrome or Edge 137, Firefox 129, Safari 17, or later.
+1. Open the public page and go to **Peer review**.
+2. Type your one-time code and press **Enroll this browser**. Your browser makes a private key that never leaves it.
+3. Choose a team (never your own) and fill in the teacher's grid. A comment is required for a score of 0, a full mark, or below half the maximum. The final comment has two required parts, **What works** and **What to improve**.
+4. Press **Sign and send**. After the round closes, the same page shows the comments about your own team, without reviewer names.
 
 ### Viewers
 
-- **Live ranking** follows the round as it happens. Teams with the same score share a rank.
-- **Audit status** shows the result of checking the record: whether the hash chain holds and whether it matches the fingerprints on the Hedera testnet.
+**Live ranking** follows the round as it happens; teams with the same average share a rank. **Audit status** shows whether the record's hash chain holds and matches the fingerprints on the Hedera testnet.
 
-## Architecture
+## Run it
 
-```
-judge app ---RMI---> score server ---JMS---> projector, organizer console, web gateway ---WebSocket---> public page
-judge app ---UDP heartbeats---> score server
-score server ---TCP---> CORBA bridge (Java 8) ---CORBA---> fairness service (Python)
-score server ---HTTPS---> Hedera testnet (fingerprints), Neon (off-site copy), Vertex AI (capped advice)
-```
+You need JDK 25 (for example Eclipse Temurin 25). The Maven wrapper downloads Maven. Docker is needed only for the fairness service, the CORBA bridge and the judge bots.
 
-| Course technology | Its job here |
-|---|---|
-| RMI and its registry | Commands: enroll, submit a score, the organizer's signed commands (events, codes, rounds) |
-| JNDI | Looking up the score server and the message broker by name |
-| JMS (ActiveMQ) | Live events to every screen: the ranking and who is here |
-| UDP sockets | Presence heartbeats every 2 seconds, signed with the judge's key |
-| TCP sockets | Link between the score server and the CORBA bridge (JSON lines) |
-| CORBA | Java to Python calls for the fairness analysis; the contract is `idl/FerForge.idl` |
-| WebSocket | The ranking pushed from the web gateway to browsers |
+1. Build and run every test:
 
-The servers run as containers on one cloud machine. RMI, JMS and the UDP port are reachable only on a private network (Tailscale) and never face the internet. The public page and the web gateway are the only public parts.
+   ```
+   ./mvnw verify
+   ```
 
-More detail: [docs/design.md](docs/design.md) (requirements, components, network, record, time) and the decision records in [docs/adr/](docs/adr/).
+2. Start the server with a bootstrap code of at least 24 letters:
 
-### Modules
+   ```
+   FERFORGE_ORGANIZER_CODE="ABCD-EFGH-JKMN-PQRS-TVWX-YZ23" java -jar server/target/ferforge-server.jar
+   ```
 
-| Module | What it is |
-|---|---|
-| `common` | Values sent over RMI, the remote interfaces, grids, canonical JSON, Ed25519 signatures, the deserialization allow-list |
-| `messaging` | The live ranking and presence on JMS topics: publisher, reconnecting subscriber, event formats |
-| `server` | The score server: enrollment, organizer commands, rounds, scoring and peer-review rules, the hash-chained record, RMI and JNDI, the embedded broker, presence over UDP, ledger anchors, the metered AI helpers |
-| `organizer-app` | The organizer's command-line tool (the same commands as the console) |
-| `organizer-console` | The organizer's window (JavaFX) |
-| `judge-app` | The judge's window (JavaFX), built from the round's grid; its outbox and its heartbeats |
-| `projector-app` | The room's live ranking (JavaFX) |
-| `desktop-ui` | The look shared by the three windows: AtlantaFX themes with our colours, status chips and a dark-theme switch. Its test checks every text colour against WCAG AAA (7:1 contrast) in both themes. Start a window with `FERFORGE_THEME=dark` for the dark theme; the projector stays light |
-| `audit-tool` | Checks a copy of the record: the chain, the judges' and the organizer's signatures, the comments, and optionally the Hedera anchors |
-| `gateway` | The web gateway: HTTP and WebSocket for the public page, with its limits and checks |
-| `judge-bot` | A judge without a window, for delay measurements and tests |
-| `load-test` | Many judges and web viewers at once, with the delays they see |
-| `corba-bridge` (own build, Java 8) | Turns the server's requests (JSON lines over TCP) into CORBA calls |
-| `fairness` (Python) | The fairness analysis, served over CORBA (omniORBpy) |
-| `web` (TypeScript) | The public page: live ranking, audit status, peer-review form |
+3. Open the windows, then follow [Use it for a real event](#use-it-for-a-real-event):
 
-The folder `grids` holds the grading grids (the course's peer-review grid with the teacher's wording, and a hackathon jury grid); the folder `events` holds sample events that use them.
+   | Command | What it opens |
+   |---|---|
+   | `./mvnw -pl organizer-console javafx:run` | The organizer console |
+   | `./mvnw -pl judge-app javafx:run` | The judge app |
+   | `./mvnw -pl projector-app javafx:run` | The projector |
 
-## Build and run it yourself
+   On another computer, set `FERFORGE_HOST` to the server's address first.
 
-### Build and test
+> [!WARNING]
+> The bootstrap code binds the organizer role to the first console that enrolls with it. Keep it secret until you have enrolled.
 
-You need JDK 25 (for example Eclipse Temurin 25). The Maven wrapper downloads the right Maven version.
+The details below are collapsed; click one to open it.
 
-```
-./mvnw verify          # Windows: mvnw.cmd verify
-```
-
-This builds the twelve Maven modules and runs every test, including one test that starts the whole skeleton (registry, server, broker) in one JVM. Mutation testing, which checks that the tests catch planted faults, runs after an install:
-
-```
-./mvnw install
-./mvnw -pl common,messaging,server,judge-app,audit-tool,gateway org.pitest:pitest-maven:mutationCoverage
-```
-
-### Run it on one computer
+<details>
+<summary><b>Run it on one computer, step by step, with the command-line tool and the judge bot</b></summary>
 
 1. Start the server with a bootstrap code for the organizer. Make one of at least 24 letters; it is used once, to bind the organizer's key:
 
@@ -208,7 +189,7 @@ This builds the twelve Maven modules and runs every test, including one test tha
 
    It prints the ports it listens on and the fingerprint of its receipt key. Its record, the comments and the key are kept in the folder `data`.
 
-2. Open the organizer's console: `./mvnw -pl organizer-console javafx:run`, and follow [the organizer guide](#organizer-the-console) above. Or use the command-line tool:
+2. Open the organizer's console: `./mvnw -pl organizer-console javafx:run`, and follow [the organizer guide](#organizer-the-console). Or use the command-line tool:
 
    ```
    FERFORGE_ORGANIZER_CODE="ABCD-EFGH-JKMN-PQRS-TVWX-YZ23" java -jar organizer-app/target/ferforge-organizer.jar enroll
@@ -221,7 +202,7 @@ This builds the twelve Maven modules and runs every test, including one test tha
 
 3. Open the projector: `./mvnw -pl projector-app javafx:run`. Started in the middle of a round, it shows the current ranking at once. If the server or the network stops, its footer says since when it is reconnecting and how old the ranking on screen is, and it comes back by itself.
 
-4. Open the judge app: `./mvnw -pl judge-app javafx:run`, and follow [the judge guide](#judge-the-desktop-app) above.
+4. Open the judge app: `./mvnw -pl judge-app javafx:run`, and follow [the judge guide](#judge-the-desktop-app).
 
 5. Or let the bot evaluate every team and measure the delays:
 
@@ -233,7 +214,10 @@ This builds the twelve Maven modules and runs every test, including one test tha
 
 To use another computer, set `FERFORGE_HOST` to the server's address before starting the organizer tool, the console, the judge app, the projector or the bot.
 
-### Organizer commands (command-line tool)
+</details>
+
+<details>
+<summary><b>Organizer commands of the command-line tool (for scripts and tests)</b></summary>
 
 | Command | What it does |
 |---|---|
@@ -256,7 +240,10 @@ To use another computer, set `FERFORGE_HOST` to the server's address before star
 
 Every command is signed with the organizer's key (kept in `~/.ferforge/organizer.properties`) and numbered; the server accepts a number only once.
 
-### The public page, on one computer
+</details>
+
+<details>
+<summary><b>The public page and the web gateway, on one computer</b></summary>
 
 The page needs Node.js 22.12 or later to build. The gateway then serves it next to its own answers:
 
@@ -277,7 +264,10 @@ Open `http://localhost:8080`. Under **Peer review**, use a code issued by the or
 | `FERFORGE_WEB_DIR` | none | The built page, when the gateway serves it itself |
 | `FERFORGE_HEDERA_TOPIC`, `FERFORGE_ANCHOR_EVENT` | none | The anchor topic and the event's name in it (the server's data folder name), to compare the record with the ledger |
 
-### The fairness service and the CORBA bridge
+</details>
+
+<details>
+<summary><b>The fairness service and the CORBA bridge</b></summary>
 
 The analysis runs in two more programs: a Python service (omniORBpy) and a small Java 8 program that calls it through CORBA. They are optional: without them only the fairness analysis is off. You need Docker only:
 
@@ -299,7 +289,10 @@ docker build -f deploy/fairness.Dockerfile --target test -t ferforge-fairness-te
 docker run --rm ferforge-fairness-test python -m pytest -q fairness/tests
 ```
 
-### Audit the record
+</details>
+
+<details>
+<summary><b>Audit a copy of the record</b></summary>
 
 Anyone with a copy of the record can check it, with no secret and no server:
 
@@ -311,7 +304,10 @@ It recomputes every fingerprint and stops at the first entry that does not match
 
 With `--anchors TOPIC --event NAME` it also reads the event's anchors on the Hedera testnet through the public mirror node and compares each one with the record: a record changed or removed after an anchor shows up, with the ledger's time ([ADR 0016](docs/adr/0016-anchors-on-the-hedera-testnet.md)).
 
-### Restore after a lost disk
+</details>
+
+<details>
+<summary><b>Restore after a lost disk</b></summary>
 
 The server copies the record and the comments to Neon (a hosted PostgreSQL database) after each receipt. To rebuild an event's files from that copy into an empty folder:
 
@@ -321,7 +317,10 @@ FERFORGE_OFFSITE_URL=... FERFORGE_OFFSITE_EVENT=s5-demo java -cp server/target/f
 
 It checks the whole chain and every comment before writing anything, never writes into a folder that already holds a record, and prints how many entries it restored and the head fingerprint, to compare with the audit of the last copy you trust. Start the server on that folder with the same receipt key, kept outside the disk, and the judges' apps accept it.
 
-### Server settings
+</details>
+
+<details>
+<summary><b>Server settings (environment variables)</b></summary>
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -339,7 +338,10 @@ It checks the whole chain and every comment before writing anything, never write
 | `FERFORGE_BRIDGE` | none (fairness analysis off) | The CORBA bridge, `host:port` |
 | `FERFORGE_RMI_HOSTNAME` | chosen by Java | The address written into RMI stubs, which clients call back; on the cloud machine, its private-network address |
 
-### Windows app folders (no Java needed on the PC)
+</details>
+
+<details>
+<summary><b>Windows app folders, with no Java needed on the PC</b></summary>
 
 The judge app, the organizer console and the projector can be handed out as Windows app folders. Each folder holds its `.exe` launcher and its own Java runtime, made by `jlink` with only the modules the apps use, so the PC needs no Java. They are app folders in zip files, not `.msi` installers: an `.msi` needs the WiX tools, and a zip needs nothing to open. Each zip is about 45 MB.
 
@@ -355,7 +357,10 @@ For a classmate: unzip, then double-click `FerForgeJudge.exe`. The app is not si
 
 **Clean-PC test.** With Windows Sandbox turned on (Windows Pro, Enterprise or Education; "Turn Windows features on or off", "Windows Sandbox", needs administrator rights once), open `out\installers\clean-pc.wsb`. The sandbox is a fresh Windows with no Java; it sees only the app folders, read-only, and starts the judge app. Closing it deletes everything in it.
 
-### Judge bots in containers
+</details>
+
+<details>
+<summary><b>Judge bots in containers</b></summary>
 
 Each bot container is one more judge machine: its own address, its own one-time code, its own signed evaluations and heartbeats.
 
@@ -369,50 +374,73 @@ The codes file is the one the organizer tool writes. The runner never prints a c
 
 To try it with no other machine, `python deploy/bots/local_run.py --bots 10` starts a server container, the organizer tool in a container and the bots on a private Docker network, prints the organizer's status and progress, and removes everything at the end. The plan for the run across real machines is in [docs/multi-machine-test-plan.md](docs/multi-machine-test-plan.md).
 
-### Deployment
+</details>
 
-The server runs as a container on one cloud machine ([deploy/server.Dockerfile](deploy/server.Dockerfile), [deploy/vm-startup.sh](deploy/vm-startup.sh)). Its RMI, JMS and presence (UDP) ports are published on the private network (Tailscale) only; the machine itself has no SSH or RDP access from the internet. The server container runs with a read-only root file system, no Linux capability, memory and process limits, a health check and rotated logs. RMI and JMS rely on the private network's WireGuard encryption instead of TLS of their own ([ADR 0020](docs/adr/0020-the-private-network-carries-rmi-and-jms-without-tls.md)).
+## Tests
 
-## Security in short
+Measured on 7 December 2026, on the `main` branch:
 
-- **Who sent it.** Every score, heartbeat and organizer command is signed. Keys are bound once, with a one-time code; codes are written to files and never shown on screen.
-- **Tampering.** The hash chain, the fingerprints on the Hedera testnet and the audit tool make any later change visible.
-- **Time tricks.** Deadlines are measured on the server's monotonic clock (a clock that only moves forward), so changing a laptop's date does nothing.
-- **Java deserialization.** Every RMI stream passes an allow-list filter that ends by refusing everything else, plus the JDK's own filters for the registry and the distributed garbage collector.
-- **Exposure.** RMI, JMS, CORBA and UDP ports never face the internet. Every link that leaves the private network (browsers, Neon, Hedera, Vertex AI) uses TLS.
-- **Secrets.** Keys and codes never go into the repository or a log.
-- **Abuse.** Limits per judge and per address on calls, failed enrollments, heartbeats and WebSocket connections; AI spending capped in the server.
+| Kind | Tool | Count | State |
+|---|---|---|---|
+| Java unit, integration and concurrency tests, in 12 modules | JUnit 6, an embedded ActiveMQ broker, a real RMI registry, embedded PostgreSQL | 733 | All pass. 4 run only when the Docker-built CORBA chain is present, which CI provides |
+| Python fairness service | pytest | 84 | All pass |
+| CORBA bridge, and the whole chain from a signed command to Python and back | JUnit on Java 8, a shell script with Docker | 35 and 2 | All pass |
+| Public page | Vitest | 107 | All pass |
+| Mutation testing: planted small faults the tests must catch | PIT | 7 modules | 89% to 99% caught, against a floor of 70% |
 
-Full list of threats (STRIDE), failures and defences, each with its test: [docs/threat-model.md](docs/threat-model.md).
+<details>
+<summary><b>Run the tests</b></summary>
 
-## Testing in short
+```
+./mvnw verify                                                     # every Java test
+./mvnw install
+./mvnw -pl common,messaging,server,judge-app,audit-tool,gateway org.pitest:pitest-maven:mutationCoverage
+sh corba-bridge/integration-test.sh                               # the whole CORBA chain, in Docker
+cd web && npm ci --ignore-scripts && npm test                     # the public page
+```
 
-- Unit and rule tests (JUnit), tests with fixed random seeds for rules that must hold in every order, and tests with many threads for parallel submissions.
-- Integration tests against the real middleware: an embedded ActiveMQ broker and a real RMI registry; one test runs the whole skeleton in one JVM.
-- Mutation testing (PIT): planted small faults the tests must catch, at least 70% in each logic module.
-- The Python service and the whole CORBA chain tested in containers.
-- The web page: unit tests (Vitest) and a colour contrast check.
-- Load: 30 judges and 100 browser viewers at once. In every local run, no evaluation refused, no error, and every ranking reached every browser (18,000 of 18,000). The same page reports where the delay comes from: on a busy laptop's disk, a send could wait several seconds for the record's disk write.
+</details>
 
-Details: [docs/test-strategy.md](docs/test-strategy.md), [docs/load-test.md](docs/load-test.md), [docs/multi-machine-test-plan.md](docs/multi-machine-test-plan.md).
+Load: 30 judges and 100 browser viewers at once, on one laptop. In every run no evaluation was refused, no error occurred, and every ranking reached every browser (18,000 of 18,000). On a busy disk a send waited up to several seconds for its disk write. Method and numbers: [docs/load-test.md](docs/load-test.md).
+
+## Deploy
+
+| Surface | How it ships |
+|---|---|
+| Score server, web gateway, CORBA bridge, fairness service | Docker images pinned by digest, started by the cloud machine's start script ([deploy/vm-startup.sh](deploy/vm-startup.sh)). RMI, JMS and UDP ports are open on the private network only |
+| The web gateway's public address | A Cloudflare tunnel, opened outward from the machine, so no port faces the internet |
+| Public page | Static files built from `web/`, served by Vercel |
+| Desktop apps for classmates | Windows app folders with their own Java, in zip files (see below) |
+
+## Documentation
+
+| Doc | What's in it |
+|---|---|
+| [docs/design.md](docs/design.md) | Requirements by id, components, interfaces, data, failure handling |
+| [SECURITY.md](SECURITY.md) | How to report a problem, and the defences in short |
+| [docs/threat-model.md](docs/threat-model.md) | STRIDE threats, failure rows and ASVS 5.0.0 requirements, each with its test |
+| [docs/test-strategy.md](docs/test-strategy.md) | Shift-left testing, TDD, the test levels and the Definition of Done |
+| [docs/load-test.md](docs/load-test.md) | The load, delay and restart measurements |
+| [docs/multi-machine-test-plan.md](docs/multi-machine-test-plan.md) | The run across real machines |
+| [docs/adr/](docs/adr/) | 20 Architecture Decision Records |
 
 ## Project management
 
-- **Branches and pull requests.** Every change is made on its own branch (`feat/...`, `fix/...`, `docs/...`), opened as a pull request, and reviewed by the other team member before it is merged into `main`. `.github/CODEOWNERS` names the owner of each area, who is asked to review it. Issues use the templates in `.github/ISSUE_TEMPLATE` (bug, task).
-- **Commits** follow Conventional Commits (`feat(server): ...`), with a body that says why.
-- **Continuous integration** (GitHub Actions, `.github/workflows/ci.yml`) runs on every push and pull request: the Java build with every test, mutation testing, and the Python service with the CORBA bridge in containers.
-- **Decision records.** Each important choice (versions, the role of each technology, the cloud setup, the fairness model, the peer-review form and more) is an Architecture Decision Record in [docs/adr/](docs/adr/), with its context, the options and the consequences.
-- **Requirements first.** [docs/design.md](docs/design.md) numbers every requirement; tests and threat rows cite those numbers.
+Each change is made on its own branch, opened as a pull request, built and tested by GitHub Actions ([ci.yml](.github/workflows/ci.yml)), and reviewed before it is merged into `main`. Faults found after the main work are GitHub issues, fixed on a branch and closed by their pull request. Commits follow Conventional Commits (`feat(server): ...`) with a body that says why. [CODEOWNERS](.github/CODEOWNERS) names the owner of each area.
 
-## Team
+## Authors
+
+Built by **Mohamed Yakoubi**: [mohamedyaakoubi.com](https://mohamedyaakoubi.com) · [GitHub](https://github.com/mohamedyaakoubi), and **Wael Riahi**: [GitHub](https://github.com/Waelriahii).
 
 | Member | Main areas |
 |---|---|
 | Mohamed Yakoubi | Score server (RMI, JNDI), signatures and record, ledger anchoring, judge and organizer apps, AI helpers, deployment |
 | Wael Riahi | Messaging (JMS), presence (UDP), web gateway and public page, projector, judge bots, CORBA bridge, fairness analysis |
 
-Course: *Développement d'applications réparties*, LSI 3, Faculté des Sciences de Sfax, 2026-2027. Teacher: Amal Abid.
+Mini project of the course *Développement d'applications réparties*, LSI 3, Faculté des Sciences de Sfax, 2026-2027. Teacher: Amal Abid.
 
-## Credits
+## Licence
 
-Photo at the top: "Wrought iron gate St Michael's church" (St. Michael's church gate, Charleston, South Carolina), by MauraWen, licensed under [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). Source: [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Wrought_iron_gate_St_Michael%27s_church.jpg). Cropped and resized for this page.
+The code is under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE).
+
+The photo of the gate is "Wrought iron gate St Michael's church" by MauraWen, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Wrought_iron_gate_St_Michael%27s_church.jpg), cropped and resized. It is not covered by the Apache License.
