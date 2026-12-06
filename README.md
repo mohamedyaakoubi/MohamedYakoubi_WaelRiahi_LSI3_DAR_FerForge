@@ -120,6 +120,8 @@ java -jar audit-tool/target/ferforge-audit.jar data/journal.jsonl [data/feedback
 
 It recomputes every fingerprint and stops at the first record that does not match, checks each score against the key its judge enrolled with and each organizer action against the organizer's key, and, with the comments file, each comment against the fingerprint its judge signed. It ends with `problems: none` and exit code 0, or lists the problems and exits with 1.
 
+With `--anchors TOPIC --event NAME` it also reads the event's anchors on the Hedera testnet through the public mirror node and compares each one with the record: a record changed or removed after an anchor shows up, with the ledger's time. The server posts an anchor (the event's name, a record position and its fingerprint, nothing else) every 10 seconds while the record grows and at once when a round opens, is extended or closes (ADR 0016).
+
 ### Restore after a lost disk
 
 The server copies the record and the comments to Neon after each receipt. To rebuild an event's files from that copy into an empty folder:
@@ -142,6 +144,7 @@ It checks the whole chain and every comment before writing anything, never write
 | `FERFORGE_PRESENCE_BIND` | `0.0.0.0:9876` | The UDP port of the judges' heartbeats |
 | `FERFORGE_OFFSITE_URL` | none (copy off) | The off-site copy's PostgreSQL address (Neon), `postgresql://user:password@host/database`; a secret, never logged; TLS with the certificate checked |
 | `FERFORGE_OFFSITE_EVENT` | the data folder's name | The name of this event's rows in the copy |
+| `FERFORGE_HEDERA_OPERATOR_ID`, `FERFORGE_HEDERA_OPERATOR_KEY`, `FERFORGE_HEDERA_TOPIC`, `FERFORGE_HEDERA_SUBMIT_KEY` | none (anchors off) | The Hedera testnet account that pays, its key (DER), the anchor topic and its submit key (DER); all four or none; the keys are secrets, never logged. Create the topic once with `tn.fss.ferforge.server.anchor.AnchorTopicCli` |
 | `FERFORGE_RMI_HOSTNAME` | chosen by Java | The address written into RMI stubs, which clients call back; on the cloud machine, its private-network address |
 
 ## Deployment
