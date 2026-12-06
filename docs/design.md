@@ -194,6 +194,8 @@ What each kind of data is, where it lives and how it is protected (ASVS v5.0.0-1
 | Judge ids | The record | Anyone who runs the audit | Pseudonyms chosen by the organizer; names never reach the server | The event |
 | The off-site copy (record and comments) | Neon (PostgreSQL), one row per record and per score's comments, keyed by the event | The project's owner | TLS with the certificate checked; the address and password only in the machine's settings, never logged; codes are never in it (only their fingerprints); a restore checks everything before writing | The event, then deleted with the project |
 | Presence (who is online, seconds since last seen, refused heartbeats) | The server's memory, sent every 2 seconds on the presence topic | The organizer's console, on the private network | Never written to the record; heartbeats are signed, so nobody can make an absent judge look present | Live only: empty after a restart |
+| A web reviewer's private key | The reviewer's browser (IndexedDB), as a key no script can read out | Nobody; the page can only sign with it | Made in the browser, never sent (ADR 0018) | Until the browser's storage is cleared |
+| The words of a web evaluation | The reviewer's browser until the receipt, then the server's feedback store | The reviewer, the organizer, then the team it is about | Deleted from the browser once the receipt is checked | In the browser until the receipt |
 | Receipts | The judge's outbox | The judge | Signed by the server: the judge's proof | Kept |
 
 ## 12. When something fails
@@ -206,3 +208,32 @@ What each kind of data is, where it lives and how it is protected (ASVS v5.0.0-1
 - **The machine's disk is lost.** The restore rebuilds the record and the comments from Neon, checked, into a new folder; the receipt key comes from the organizer's laptop through the machine's settings, so the judges' apps accept the rebuilt server (S5).
 - **A judge's laptop sleeps, or its heartbeats are lost.** UDP promises no delivery, so one lost heartbeat changes nothing: a judge shows "away" only after 6 seconds without one (three missed), with the seconds since the last one (S4).
 - **The organizer's console loses the broker.** It reconnects like the screens, says so in its footer, and catches up from the broker's last presence picture and ranking (S4).
+
+## 13. Web gateway and public page (slice S9)
+
+The gateway is the only part meant to face the internet. It holds no secret and no state that matters: everything it shows comes from the score server, and it can be restarted at any time.
+
+```
+ browser --HTTPS, WSS--> TLS proxy --HTTP--> web gateway --RMI--> score server (round, enroll, submit)
+                                                 ^  ^----JMS----- ranking topic
+                                                 |--- two files, read-only: the record, the comments
+                                                 '--- Hedera testnet mirror node (public, read-only)
+```
+
+| Path | What it gives |
+|---|---|
+| `GET /api/ranking` | The latest ranking |
+| `WebSocket /live?after=N` | "Live" or "reconnecting", every ranking after number N, then each new one |
+| `GET /api/round` | The round, its teams, its grid, its nonce and the time left |
+| `GET /api/audit` | The audit tool's check of the record, in numbers, and whether the ledger's anchors match |
+| `GET /api/record?from=N&limit=M` | Public record pages, at most 100 entries |
+| `POST /api/enroll` | Binds the browser's public key to a one-time code |
+| `POST /api/evaluations` | Passes on a signed evaluation and returns the server's receipt |
+| `POST /api/challenge`, `POST /api/feedback` | A team's own comments, after a signed one-time challenge |
+
+- **Who a reviewer is:** a key made in the browser (ADR 0018). No cookie, no session, no password.
+- **What is public:** a list of allowed fields per record type. Judge ids, own teams, public keys, code fingerprints, signatures and organizer commands never leave the gateway, so the public pages cannot be used to run the audit; an auditor gets the record file from the organizer.
+- **What the gateway can read:** two files, never their folder, because the server's private receipt key is kept in that folder. Its container also runs under another user than the server's.
+- **Limits** (threat model T64, T65, T69). Per address: 150 live connections, 3,000 reads, 120 actions and 5 wrong codes a minute. They leave room for a whole class behind the faculty's one address (N2). In all: 500 live connections, 8 wrong codes a minute, 8 calls to the server at once, each at most 5 seconds. A request holds at most 64 KiB.
+- **The page** is plain HTML and TypeScript with the Tabler styles and the IBM Plex Sans font, all served from its own address: it loads nothing from anyone else. It is built into static files.
+- **HTTPS** ends at a proxy in front of the gateway. The gateway reads the visitor's address from that proxy only.
