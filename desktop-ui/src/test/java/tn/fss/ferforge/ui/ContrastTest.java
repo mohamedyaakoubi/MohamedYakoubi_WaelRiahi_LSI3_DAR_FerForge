@@ -16,20 +16,20 @@ import org.junit.jupiter.api.Test;
 
 /**
  * N-level check of the look: every text colour sits on its background with a WCAG 2 contrast of at
- * least 4.5:1 (level AA for normal text), in the light and the dark theme. The colours are read
+ * least 7:1 (level AAA for normal text), in the light and the dark theme. The colours are read
  * from {@code ferforge.css}, so the sheet cannot drift from this test. Also keeps the two calm-look
  * rules: the light page is not pure white, and dark body text is not brighter than about 13:1.
  */
 class ContrastTest {
 
-    private static final double AA = 4.5;
+    private static final double AAA = 7.0;
 
     /** Text colour, background colour: the pairs the windows really draw. */
     private static final String[][] PAIRS = {
             {"fg-default", "bg-default"}, {"fg-default", "bg-overlay"}, {"fg-default", "bg-subtle"},
             {"fg-default", "bg-inset"}, {"fg-default", "accent-subtle"},
             {"fg-muted", "bg-default"}, {"fg-muted", "bg-overlay"}, {"fg-muted", "bg-subtle"}, {"fg-muted", "bg-inset"},
-            {"fg-subtle", "bg-inset"}, {"fg-subtle", "bg-overlay"},
+            {"fg-subtle", "bg-default"}, {"fg-subtle", "bg-inset"}, {"fg-subtle", "bg-overlay"},
             {"accent-fg", "bg-default"}, {"accent-fg", "bg-overlay"}, {"accent-fg", "accent-subtle"},
             {"danger-fg", "bg-default"}, {"danger-fg", "bg-overlay"}, {"danger-fg", "danger-subtle"},
             {"warning-fg", "bg-default"}, {"warning-fg", "bg-overlay"}, {"warning-fg", "warning-subtle"},
@@ -38,13 +38,13 @@ class ContrastTest {
     };
 
     @Test
-    void everyTextPairMeetsAaInTheLightTheme() throws IOException {
+    void everyTextPairMeetsAaaInTheLightTheme() throws IOException {
         Map<String, String> light = tokens(".root {");
         check("light", light);
     }
 
     @Test
-    void everyTextPairMeetsAaInTheDarkTheme() throws IOException {
+    void everyTextPairMeetsAaaInTheDarkTheme() throws IOException {
         Map<String, String> dark = new HashMap<>(tokens(".root {"));
         dark.putAll(tokens(".root.dark {"));
         check("dark", dark);
@@ -88,7 +88,7 @@ class ContrastTest {
             String bg = colors.get(pair[1]);
             assertTrue(fg != null && bg != null, theme + ": missing " + pair[0] + " or " + pair[1]);
             double r = ratio(fg, bg);
-            assertTrue(r >= AA, String.format("%s: %s %s on %s %s is %.2f, under %.1f", theme, pair[0], fg, pair[1], bg, r, AA));
+            assertTrue(r >= AAA, String.format("%s: %s %s on %s %s is %.2f, under %.1f", theme, pair[0], fg, pair[1], bg, r, AAA));
         }
     }
 

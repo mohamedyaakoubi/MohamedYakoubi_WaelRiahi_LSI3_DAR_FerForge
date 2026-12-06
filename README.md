@@ -54,7 +54,7 @@ This builds the nine modules and runs every test, including one test that starts
 | `audit-tool` | Checks a copy of the record anyone may hold: the chain, the judges' and the organizer's signatures, the comments |
 | `judge-app` | The judge's window (JavaFX), built from the round's grid; its outbox and its heartbeats |
 | `projector-app` | The room's live ranking (JavaFX) |
-| `desktop-ui` | The look shared by the three windows: AtlantaFX themes with our colours, status chips and a dark-theme switch. Its test checks every text colour against WCAG AA (4.5:1) in both themes. Start a window with `FERFORGE_THEME=dark` for the dark theme; the projector stays light |
+| `desktop-ui` | The look shared by the three windows: AtlantaFX themes with our colours, status chips and a dark-theme switch. Its test checks every text colour against WCAG AAA (7:1) in both themes. Start a window with `FERFORGE_THEME=dark` for the dark theme; the projector stays light |
 | `judge-bot` | A judge without a window, for delay measurements and load tests |
 | `gateway` | The web gateway: HTTP and WebSocket for the public page, with its limits and checks |
 | `load-test` | Many judges and web viewers at once, with the delays they see ([docs/load-test.md](docs/load-test.md)) |
