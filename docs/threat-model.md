@@ -395,6 +395,48 @@ Read from the OWASP ASVS repository, `5.0/en`. V1, V3, V4 and V7 were walked in 
 
 **Left for later, by owner of the decision:** TLS on RMI and JMS (S11, T12); longer enrollment codes (11.5.1; server and web page change together); a log inventory and dated logs of refused enrollments and calls (16.1.1, 16.3); a browser test for the page's own messages; unit tests for the judge window's advice check.
 
+## 4u. Threat and failure rows (slice S11: deployment hardening, load, delay)
+
+Threats:
+
+| Id | STRIDE | Threat | Defence | Verified by |
+|---|---|---|---|---|
+| T86 | D | A burst of evaluations, or a room screen that stops reading, fills the broker's memory: ActiveMQ then holds up the publisher, and the publisher sits on the scoring path, so judges' sends hang. | The broker has fixed memory and temporary-store limits; each topic subscriber keeps at most 16 unsent messages, after which the oldest are dropped for that subscriber alone (every ranking carries the whole ranking, so a dropped one loses nothing); the publisher never waits for a slow screen. | `BrokerSetupTest` (limits, and a stuck subscriber that never holds up 5,000 publishes) |
+| T87 | D | Container logs grow without limit (Docker's `json-file` driver keeps everything by default) and fill the 20 GB disk; the record's next write then fails and the server refuses every later score (T19). | Every container's log is rotated at 10 MB, three files kept, set once for the machine's Docker engine; the server's own container also carries the limit on its command line. | `DeploymentFilesTest` |
+| T88 | E | A flaw in the server process gives an attacker the container: they change its program files, keep a foothold, or gain rights through a set-user-id program. | The server runs as user 10001 (not root) with a read-only root file system (only `/data` and a small `/tmp` in memory can be written), every Linux capability dropped, and `no-new-privileges`. | `DeploymentFilesTest`; the hardened container run in `docs/load-test.md` |
+| T89 | D | The server process hangs without exiting, and the machine looks fine. | A health check opens the RMI registry and broker ports every 30 s; Docker shows the container as unhealthy, and the start script prints the state to the serial console. A process that exits or is killed for memory is restarted (`--restart unless-stopped`) and rebuilds its state from the record (S1). | `DeploymentFilesTest`; local hardened run (`healthy`) |
+| T90 | D | The load test runs many bots from one address, trips the heartbeat rate limit (5 packets a second per address, T40), and someone "fixes" the test by raising the limit in production. | The limit is not changed. The load tool refuses to send heartbeats for more than 8 judges from one process (8 judges x 1 packet every 2 s = 4 packets a second), and the local run spreads 30 judges over 6 containers, each with its own address. A run from one laptop sends heartbeats for 8 judges and scores for all 30. | `LoadPlanTest`, `PresenceListenerTest` (the limit itself) |
+| T91 | I | The load tool writes the one-time codes it used into its result files or its console. | Codes are read from the owner-only codes file into memory and handed to the server only; result files hold judge ids, record positions, times and counts. | `EventLogTest`, `LoadPlanTest` |
+| T92 | I, T | Scores, receipts or commands are read or changed on the way between a laptop and the cloud machine (the S11 part of T12: RMI and JMS carry no TLS of their own). | ADR 0020: the ports listen on the private-network address only, and Tailscale encrypts and authenticates every packet with WireGuard; every score, receipt, round view and organizer command is also signed with Ed25519 end to end, so a change on the way is refused whatever the transport. | ADR 0020; `DeploymentFilesTest` (ports bound to the private address); `ScoringTest`, `JudgeClientTest` (signatures) |
+| T93 | D | A judge's call to a machine that vanished (a reset) waits until TCP gives up, and the judge's app looks frozen. | RMI calls end after 15 s waiting for an answer and 5 s for a new connection (`RmiTimeouts`); the outbox keeps the evaluation and sends it when the server is back. | `RmiTimeoutsTest`; reset measurement in `docs/load-test.md` |
+
+Failure rows:
+
+| Failure | Effect without a defence | Defence | Verified by |
+|---|---|---|---|
+| The server runs out of memory under load | The kernel kills it in the middle of a round | Heap sized as a share of the container's limit, broker limits (T86); measured peak under 30 judges and 100 viewers well below the limit; if it is killed anyway, Docker restarts it and the record rebuilds the state | `BrokerSetupTest`; load run (`docs/load-test.md`) |
+| A room screen or a gateway stops reading the topic | The broker's memory fills and the scoring path waits | Per-subscriber limit of 16 pending messages; the oldest are dropped for that subscriber | `BrokerSetupTest` |
+| The disk fills with logs | Record writes fail and scoring stops (T19) | Log rotation for every container (T87) | `DeploymentFilesTest` |
+| The read-only root file system blocks a write the program needs (Java's temporary files, the broker's temporary store) | The server does not start, or fails later | `/tmp` is a small in-memory file system; the broker's temporary store is in `/tmp`; the hardened container was started and loaded locally before the change was kept | local hardened run (`docs/load-test.md`) |
+| The load generator itself is the bottleneck (its own CPU, one address) | Delays are measured too high, or packets are dropped, and the server is blamed | The run records the CPU and memory of every container, including the bots'; bots are spread over several containers | load run files |
+| The server restarts while a judge calls | The call hangs (34 s before S11) | RMI time limits (T93) | reset measurement |
+
+## 4v. ASVS 5.0.0 requirements checked in slice S11
+
+Read from the OWASP ASVS repository, `5.0/en` (chapters V2, V12, V13, V15, V16), on 2026-12-06.
+
+- v5.0.0-12.3.1 (an encrypted protocol for all connections to and from the application): RMI, JMS and UDP travel inside WireGuard (Tailscale), never on the open internet (ADR 0020); the gateway is reached over HTTPS; Neon and Hedera over TLS.
+- v5.0.0-12.3.3 (transport encryption between internal HTTP-based services): the gateway's calls to the server stay on the machine and on the private network.
+- v5.0.0-12.3.4 (internal TLS trusts only specific certificates): not met with TLS; ADR 0020 records why WireGuard keys (one per device, approved in the private network) and the pinned server signing key (T33) take that role.
+- v5.0.0-12.3.5 (intra-service communication uses strong authentication of each endpoint): every device in the private network has its own WireGuard key; every judge and the organizer sign each request with their own Ed25519 key, and the server signs every answer that matters.
+- v5.0.0-13.1.1 (communication needs documented): design section 3.2 and the port list in `deploy/vm-startup.sh`.
+- v5.0.0-13.2.2 (least privilege between components): the server and the gateway run as different users; the server's container has no capability and a read-only root file system.
+- v5.0.0-13.4.2 (debug modes off): no JMX on the broker, no debug port on any Java process.
+- v5.0.0-15.1.3 (documentation names the time-consuming functionality): `docs/load-test.md` gives the measured cost of a send, a ranking push and a presence picture under 30 judges and 100 viewers.
+- v5.0.0-15.2.2 (defences against loss of availability): broker limits, container memory limits, log rotation, health check, restart policy.
+- v5.0.0-15.2.3 (only the functionality production needs): the server image holds the Java runtime and one jar; nothing is installed for the health check (it uses the shell already in the base image).
+- v5.0.0-16.5.3 (fail gracefully): a killed server restarts by itself and resumes from its record; judges' outboxes resend.
+
 ## 4w. Threats and failure rows (slice S12: installers, clean-PC test, judge bots)
 
 Slice S12 hands the desktop apps to classmates as Windows app folders, tests them in Windows Sandbox, and starts judge bots in containers as extra machines. The new assets are the app folders (and their zip files), the sandbox configuration and the bots' codes file.
