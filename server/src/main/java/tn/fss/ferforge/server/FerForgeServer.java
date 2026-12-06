@@ -1,38 +1,53 @@
 package tn.fss.ferforge.server;
 
+import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.rmi.registry.LocateRegistry;
 import java.rmi.registry.Registry;
 import java.rmi.server.UnicastRemoteObject;
 import java.security.KeyPair;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Hashtable;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import javax.naming.Context;
 import javax.naming.InitialContext;
 import org.apache.activemq.broker.BrokerService;
 import tn.fss.ferforge.common.crypto.Fingerprints;
+import tn.fss.ferforge.common.rmi.AiService;
 import tn.fss.ferforge.common.rmi.OrganizerService;
 import tn.fss.ferforge.common.rmi.ScoreService;
 import tn.fss.ferforge.common.security.SerialFilters;
 import tn.fss.ferforge.messaging.EventPublisher;
 import tn.fss.ferforge.messaging.Topics;
+import tn.fss.ferforge.server.ai.AiHelpers;
+import tn.fss.ferforge.server.ai.AiSettings;
+import tn.fss.ferforge.server.ai.CommentChecks;
+import tn.fss.ferforge.server.ai.GeminiModelClient;
+import tn.fss.ferforge.server.ai.Ledger;
+import tn.fss.ferforge.server.ai.MeteredModel;
+import tn.fss.ferforge.server.anchor.AnchorWorker;
+import tn.fss.ferforge.server.anchor.HederaAnchorSender;
 import tn.fss.ferforge.server.core.Clock;
 import tn.fss.ferforge.server.core.Engine;
 import tn.fss.ferforge.server.core.FeedbackStore;
 import tn.fss.ferforge.server.core.Journal;
 import tn.fss.ferforge.server.core.ServerKeys;
-import tn.fss.ferforge.server.presence.PresenceService;
-import tn.fss.ferforge.server.anchor.AnchorWorker;
-import tn.fss.ferforge.server.anchor.HederaAnchorSender;
 import tn.fss.ferforge.server.offsite.JdbcOffsiteStore;
 import tn.fss.ferforge.server.offsite.OffsiteCopy;
+import tn.fss.ferforge.server.presence.PresenceService;
+import tn.fss.ferforge.server.rmi.AiServiceImpl;
 import tn.fss.ferforge.server.rmi.OrganizerServiceImpl;
 import tn.fss.ferforge.server.rmi.ScoreServiceImpl;
 
 /**
  * Starts the score server: an embedded ActiveMQ broker (as in the course's TP7), the record and the
- * feedback store, the RMI registry, and two remote services bound under their JNDI names: the
- * judges' one and the organizer's one (threat model T15). The deserialization allow-list is in place
+ * feedback store, the RMI registry, and three remote services bound under their JNDI names: the
+ * judges' one, the organizer's one (threat model T15) and the judges' optional AI helper. The deserialization allow-list is in place
  * before any network code runs (threat model T1).
  *
  * <p>This class only wires the parts together. Its rules live in the classes it starts, which have
@@ -47,6 +62,8 @@ public final class FerForgeServer implements AutoCloseable {
     private final Registry registry;
     private final ScoreServiceImpl scoreService;
     private final OrganizerServiceImpl organizerService;
+    private final AiServiceImpl aiService;
+    private final ExecutorService aiWorkers;
     private final PresenceService presence;
     private final OffsiteCopy offsite; // null when the copy is off
     private final AnchorWorker anchors; // null when anchoring is off
@@ -55,7 +72,7 @@ public final class FerForgeServer implements AutoCloseable {
 
     private FerForgeServer(BrokerService broker, EventPublisher publisher, Journal journal, FeedbackStore feedback,
                            Registry registry, ScoreServiceImpl scoreService, OrganizerServiceImpl organizerService,
-                           PresenceService presence, OffsiteCopy offsite, AnchorWorker anchors, String brokerUrl, int registryPort) {
+                           AiServiceImpl aiService, ExecutorService aiWorkers, PresenceService presence, OffsiteCopy offsite, AnchorWorker anchors, String brokerUrl, int registryPort) {
         this.broker = broker;
         this.publisher = publisher;
         this.journal = journal;
@@ -63,6 +80,8 @@ public final class FerForgeServer implements AutoCloseable {
         this.registry = registry;
         this.scoreService = scoreService;
         this.organizerService = organizerService;
+        this.aiService = aiService;
+        this.aiWorkers = aiWorkers;
         this.presence = presence;
         this.offsite = offsite;
         this.anchors = anchors;
@@ -106,22 +125,36 @@ public final class FerForgeServer implements AutoCloseable {
                 HederaAnchorSender.testnet(a.operatorId(), a.operatorKey(), a.topic(), a.submitKey()))).orElse(null);
         ScoreServiceImpl scoreService = new ScoreServiceImpl(config.objectPort(), engine);
         OrganizerServiceImpl organizerService = new OrganizerServiceImpl(config.objectPort(), engine);
+        AiHelpers helpers = config.ai().isEmpty() ? null : aiHelpers(config.ai().get(), config.dataDir());
+        // a few checks at a time and a short queue: beyond it the helper says it is busy (threat model T70)
+        ExecutorService aiWorkers = new ThreadPoolExecutor(8, 8, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32),
+                Thread.ofPlatform().name("ai-", 0).daemon().factory());
+        AiServiceImpl aiService = new AiServiceImpl(config.objectPort(),
+                new CommentChecks(engine::roundView, engine::publicKeyOf, helpers, aiWorkers));
 
         Registry registry = LocateRegistry.createRegistry(config.registryPort());
         int registryPort = config.registryPort();
         Context context = jndi(registryPort);
         context.rebind(ScoreService.JNDI_NAME, scoreService);
         context.rebind(OrganizerService.JNDI_NAME, organizerService);
+        context.rebind(AiService.JNDI_NAME, aiService);
         context.close();
 
         System.out.printf("Fer forge server ready: RMI registry port %d, service port %d, broker %s, presence port %d, "
-                        + "record has %d entries, off-site copy %s, anchors %s, server key fingerprint %s%n",
+                        + "record has %d entries, off-site copy %s, anchors %s, AI helpers %s, server key fingerprint %s%n",
                 registryPort, config.objectPort(), brokerUrl, presence.port(), journal.size(),
                 config.offsite().map(o -> "on (event " + o.event() + ")").orElse("off"),
                 config.anchor().map(a -> "on (testnet topic " + a.topic() + ")").orElse("off"),
+                config.ai().map(a -> "on (cap $" + a.caps().totalUsd() + ")").orElse("off"),
                 Fingerprints.sha256Hex(serverKeys.getPublic().getEncoded()).substring(0, 16));
         return new FerForgeServer(broker, publisher, journal, feedback, registry, scoreService, organizerService,
-                presence, offsite, anchors, brokerUrl, registryPort);
+                aiService, aiWorkers, presence, offsite, anchors, brokerUrl, registryPort);
+    }
+
+    /** The model behind its meter; the ledger of past costs is in the data folder, so a restart keeps the caps. */
+    private static AiHelpers aiHelpers(AiSettings ai, Path dataDir) throws IOException {
+        return new AiHelpers(new MeteredModel(GeminiModelClient.onGoogleCloud(ai.project()),
+                Ledger.open(dataDir.resolve("ai-costs.jsonl")), ai.caps(), Instant::now));
     }
 
     /** JNDI over the RMI registry, as in the course's TP5. */
@@ -155,6 +188,8 @@ public final class FerForgeServer implements AutoCloseable {
         presence.close();
         UnicastRemoteObject.unexportObject(scoreService, true);
         UnicastRemoteObject.unexportObject(organizerService, true);
+        UnicastRemoteObject.unexportObject(aiService, true);
+        aiWorkers.shutdown(); // takes no new check; nobody waits for the ones at work
         UnicastRemoteObject.unexportObject(registry, true);
         publisher.close();
         journal.close();

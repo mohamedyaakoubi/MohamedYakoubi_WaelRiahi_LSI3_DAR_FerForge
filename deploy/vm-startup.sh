@@ -42,6 +42,9 @@ HEDERA_OPERATOR_ID=$(meta ferforge-hedera-operator-id)
 HEDERA_OPERATOR_KEY=$(meta ferforge-hedera-operator-key)
 HEDERA_TOPIC=$(meta ferforge-hedera-topic)
 HEDERA_SUBMIT_KEY=$(meta ferforge-hedera-submit-key)
+# Slice S8, optional: the project that pays for the AI helpers. No key: the server uses this machine's
+# own service account, which may only call the model (threat model T75).
+AI_PROJECT=$(meta ferforge-ai-project)
 
 if [ -n "$IMAGE" ]; then
   # Registry login with the machine account's short-lived token from the metadata server (no key
@@ -74,6 +77,7 @@ if [ -n "$IMAGE" ]; then
     -e FERFORGE_HEDERA_OPERATOR_KEY="$HEDERA_OPERATOR_KEY" \
     -e FERFORGE_HEDERA_TOPIC="$HEDERA_TOPIC" \
     -e FERFORGE_HEDERA_SUBMIT_KEY="$HEDERA_SUBMIT_KEY" \
+    -e FERFORGE_AI_PROJECT="$AI_PROJECT" \
     "$IMAGE"
   unset HEDERA_OPERATOR_KEY HEDERA_SUBMIT_KEY
   # The server's start line (ports, record size, key fingerprint; never a code) goes to the serial

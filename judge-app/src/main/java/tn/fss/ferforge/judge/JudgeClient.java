@@ -15,6 +15,7 @@ import tn.fss.ferforge.common.dto.Feedback;
 import tn.fss.ferforge.common.dto.Receipt;
 import tn.fss.ferforge.common.dto.RoundView;
 import tn.fss.ferforge.common.dto.SignedScore;
+import tn.fss.ferforge.common.rmi.AiService;
 import tn.fss.ferforge.common.rmi.ScoreService;
 import tn.fss.ferforge.common.score.ScorePayload;
 
@@ -65,12 +66,21 @@ public final class JudgeClient {
 
     /** Looks the service up through JNDI over the RMI registry, as in the course's TP5. */
     public static ScoreService lookUp(String host, int registryPort) throws NamingException {
+        return (ScoreService) lookUp(host, registryPort, ScoreService.JNDI_NAME);
+    }
+
+    /** The optional AI helper, found the same way. */
+    static AiService lookUpAi(String host, int registryPort) throws NamingException {
+        return (AiService) lookUp(host, registryPort, AiService.JNDI_NAME);
+    }
+
+    private static Object lookUp(String host, int registryPort, String name) throws NamingException {
         Hashtable<String, String> env = new Hashtable<>();
         env.put(Context.INITIAL_CONTEXT_FACTORY, "com.sun.jndi.rmi.registry.RegistryContextFactory");
         env.put(Context.PROVIDER_URL, "rmi://" + host + ":" + registryPort);
         Context context = new InitialContext(env);
         try {
-            return (ScoreService) context.lookup(ScoreService.JNDI_NAME);
+            return context.lookup(name);
         } finally {
             context.close();
         }

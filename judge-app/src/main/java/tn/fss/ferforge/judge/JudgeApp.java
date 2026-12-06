@@ -4,6 +4,7 @@ import atlantafx.base.theme.PrimerLight;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -185,8 +186,22 @@ public final class JudgeApp extends Application {
 
     private void buildForm(Grid grid) {
         form = new EvaluationForm(grid);
-        formBox.getChildren().setAll(new EvaluationFormView(form, this::updateTotal).node());
+        formBox.getChildren().setAll(new EvaluationFormView(form, this::updateTotal, this::advise).node());
         updateTotal();
+    }
+
+    /** The optional AI check of one comment (design F14 a), away from the screen thread. */
+    private void advise(String criterionId, int markTenths, String comment, Consumer<String> show) {
+        JudgeSession s = session;
+        RoundView view = round;
+        if (s == null || view == null) {
+            show.accept("Connect first");
+            return;
+        }
+        background(() -> {
+            String text = s.advisor.advise(view.nonce(), criterionId, markTenths, comment);
+            Platform.runLater(() -> show.accept(text));
+        });
     }
 
     private void updateTotal() {

@@ -1,13 +1,13 @@
 package tn.fss.ferforge.server;
 
-import java.util.Optional;
-import tn.fss.ferforge.server.anchor.AnchorSettings;
-import tn.fss.ferforge.server.offsite.OffsiteConfig;
-
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Optional;
+import tn.fss.ferforge.server.ai.AiSettings;
+import tn.fss.ferforge.server.anchor.AnchorSettings;
 import tn.fss.ferforge.server.core.Codes;
+import tn.fss.ferforge.server.offsite.OffsiteConfig;
 
 /**
  * Server settings, read from environment variables so the same image runs on a laptop and on the
@@ -18,7 +18,8 @@ import tn.fss.ferforge.server.core.Codes;
  * folder's name.
  */
 public record ServerConfig(Path dataDir, int registryPort, int objectPort, String brokerBind, String presenceBind,
-                           String organizerCodeHash, Optional<OffsiteConfig> offsite, Optional<AnchorSettings> anchor) {
+                           String organizerCodeHash, Optional<OffsiteConfig> offsite, Optional<AnchorSettings> anchor,
+                           Optional<AiSettings> ai) {
 
     public static ServerConfig fromEnvironment(Map<String, String> env) {
         String code = env.getOrDefault("FERFORGE_ORGANIZER_CODE", "");
@@ -41,7 +42,8 @@ public record ServerConfig(Path dataDir, int registryPort, int objectPort, Strin
                 env.getOrDefault("FERFORGE_PRESENCE_BIND", "0.0.0.0:9876"),
                 Codes.hash(code),
                 offsite,
-                anchor);
+                anchor,
+                AiSettings.fromEnvironment(env));
         config.presenceAddress(); // a wrong address stops the start here, not later
         return config;
     }

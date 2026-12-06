@@ -12,12 +12,14 @@ final class JudgeSession implements AutoCloseable {
 
     final JudgeClient client;
     final Delivery delivery;
+    final CommentAdvisor advisor;
     private final DeliveryLoop loop;
     private final HeartbeatSender heartbeat;
 
-    private JudgeSession(JudgeClient client, Delivery delivery, DeliveryLoop loop, HeartbeatSender heartbeat) {
+    private JudgeSession(JudgeClient client, Delivery delivery, CommentAdvisor advisor, DeliveryLoop loop, HeartbeatSender heartbeat) {
         this.client = client;
         this.delivery = delivery;
+        this.advisor = advisor;
         this.loop = loop;
         this.heartbeat = heartbeat;
     }
@@ -36,7 +38,8 @@ final class JudgeSession implements AutoCloseable {
                 System::currentTimeMillis);
         heartbeat.start();
         loop.wake();
-        return new JudgeSession(client, delivery, loop, heartbeat);
+        CommentAdvisor advisor = new CommentAdvisor(() -> JudgeClient.lookUpAi(server, registryPort), identity, Thread::sleep);
+        return new JudgeSession(client, delivery, advisor, loop, heartbeat);
     }
 
     /** An evaluation was just added to the outbox: send now. */
