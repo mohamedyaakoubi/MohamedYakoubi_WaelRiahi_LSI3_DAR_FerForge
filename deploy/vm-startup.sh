@@ -45,6 +45,11 @@ HEDERA_SUBMIT_KEY=$(meta ferforge-hedera-submit-key)
 # Slice S8, optional: the project that pays for the AI helpers. No key: the server uses this machine's
 # own service account, which may only call the model (threat model T75).
 AI_PROJECT=$(meta ferforge-ai-project)
+# Slice S7, optional, both or none: the images of the Python fairness service and of the CORBA bridge.
+FAIRNESS_IMAGE=$(meta ferforge-fairness-image)
+BRIDGE_IMAGE=$(meta ferforge-bridge-image)
+BRIDGE=""
+if [ -n "$FAIRNESS_IMAGE" ] && [ -n "$BRIDGE_IMAGE" ]; then BRIDGE="bridge:7070"; fi
 
 if [ -n "$IMAGE" ]; then
   # Registry login with the machine account's short-lived token from the metadata server (no key
@@ -78,6 +83,7 @@ if [ -n "$IMAGE" ]; then
     -e FERFORGE_HEDERA_TOPIC="$HEDERA_TOPIC" \
     -e FERFORGE_HEDERA_SUBMIT_KEY="$HEDERA_SUBMIT_KEY" \
     -e FERFORGE_AI_PROJECT="$AI_PROJECT" \
+    -e FERFORGE_BRIDGE="$BRIDGE" \
     "$IMAGE"
   unset HEDERA_OPERATOR_KEY HEDERA_SUBMIT_KEY
   # The server's start line (ports, record size, key fingerprint; never a code) goes to the serial
@@ -87,4 +93,24 @@ if [ -n "$IMAGE" ]; then
     sleep 2
   done
   docker logs ferforge-server 2>&1 | grep -E "Fer forge server ready|Exception|ERROR" | tail -5 || true
+
+  # The fairness analysis, after the server: if it fails to start, scoring still runs. Its two
+  # containers publish no port and sit on an internal network (no way in or out of the machine)
+  # that only the server joins (threat model T55). They keep nothing, so their disks are read-only.
+  start_fairness() {
+    docker pull -q "$FAIRNESS_IMAGE" && docker pull -q "$BRIDGE_IMAGE" || return 1
+    docker network inspect ferforge-analysis >/dev/null 2>&1 || docker network create --internal ferforge-analysis >/dev/null || return 1
+    docker rm -f ferforge-fairness ferforge-bridge >/dev/null 2>&1 || true
+    LOCKED="--restart unless-stopped --network ferforge-analysis --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges"
+    # shellcheck disable=SC2086 # LOCKED is a list of options
+    docker run -d --name ferforge-fairness --network-alias fairness --memory 512m $LOCKED "$FAIRNESS_IMAGE" >/dev/null || return 1
+    # shellcheck disable=SC2086
+    docker run -d --name ferforge-bridge --network-alias bridge --memory 256m $LOCKED "$BRIDGE_IMAGE" >/dev/null || return 1
+    docker network connect ferforge-analysis ferforge-server
+  }
+  if [ -n "$BRIDGE" ]; then
+    start_fairness && echo "fairness analysis started" || echo "fairness analysis NOT started; scoring is not affected"
+  else
+    docker rm -f ferforge-fairness ferforge-bridge >/dev/null 2>&1 || true
+  fi
 fi
