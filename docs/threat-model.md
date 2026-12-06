@@ -80,6 +80,10 @@ Honest judge; dishonest judge (wants to change, add or late-submit scores); team
 | T46 | I | The off-site copy leaks comments or codes. | Codes are never in the record (only their fingerprints). Comments are copied to Neon because a restore needs them; the connection uses TLS with the certificate checked, the database address and password come only from the machine's settings and are never logged, and the Neon project is private. | `OffsiteConfigTest` (S5), design section 11 |
 | T47 | D | Neon is slow or down and holds up the judges. | The copy happens after the receipt, on a thread of its own; a failed copy is tried again later and the live path never waits for it. | `OffsiteCopyTest` (S5) |
 | T48 | T | A restore brings back a copy that was changed, or cut short. | The restore checks the chain and every comment's fingerprint before it writes a file, refuses to write into a folder that already holds a record, and prints the head fingerprint and the number of records, to compare with the last known head (and with the ledger from S6). | `RestoreTest` (S5) |
+| T49 | S | Someone posts fake anchors to the ledger topic, so the audit trusts a forged history. | The topic has no admin key and one submit key, held by the server only; the audit reads the topic's keys from the mirror node and refuses a topic whose keys differ, and checks every anchor against the record at its position. | `AnchorTest`, `AnchorAuditTest` (S6), live topic check |
+| T50 | T | Someone with the server's disk rebuilds the whole chain, a forged enrollment included (the rest of T45). | Every few seconds and at each round opening and closing, the head fingerprint goes to the Hedera testnet, whose consensus time and order nobody controls; a chain rewritten before the last anchor no longer matches it, and the audit says at which position. | `AnchorAuditTest` (S6), live run |
+| T51 | I | The anchors on a public ledger reveal scores, names or comments. | An anchor holds only the event name, a record position and a fingerprint, in one message of at most 1024 bytes; it is refused before sending if it is longer or has any other field. | `AnchorTest` (S6) |
+| T52 | D | Hedera is slow or down, or the paying account runs out of test HBAR, and holds up the judges or the server. | Anchoring runs on its own thread after the receipts; failures wait longer each time up to 60 s; the last anchored position and the reason for any gap are shown, and the audit reports records written after the last anchor as not yet anchored. Testnet only (constraint 9): no real money is at stake. | `AnchorWorkerTest` (S6) |
 
 ## 4b. Failure rows (slice S1)
 
@@ -179,6 +183,23 @@ Read from the OWASP ASVS repository, `5.0/en` (chapters V2, V6, V8). Level 1 and
 - v5.0.0-14.2.4 (controls around sensitive data as defined): design section 11 lists the off-site copy; codes never leave the server, comments are copied over TLS only.
 - v5.0.0-16.4.2 (records protected from modification): hash chain, signatures and the audit tool.
 - v5.0.0-16.5.2 and 16.5.3 (keep working when an outside resource fails, never fail open): Neon is off the live path; a restore refuses anything that does not verify.
+
+## 4k. Failure rows (slice S6)
+
+| Failure | Effect without a defence | Defence | Verified by |
+|---|---|---|---|
+| Hedera cannot be reached | No anchor for a while | The worker tries again, waiting up to 60 s, and anchors the head as it is then; one later anchor covers every record before it | `AnchorWorkerTest` |
+| An anchor is sent twice (a retry after a lost answer) | Two messages for one position | Harmless: both name the same position and fingerprint; the audit accepts repeats that agree | `AnchorAuditTest` |
+| The mirror node lags behind the ledger | The audit misses the newest anchors | The audit says up to which record the anchors reach, never that later records are wrong | `AnchorAuditTest` |
+| The anchor key leaks | Someone could post anchors | Only to this one topic, and the audit still checks each anchor against the record; the key is in the machine's settings, never logged; a new topic and key replace it | design section 11 |
+| The paying account runs out of test HBAR | Anchoring stops | The worker reports the network's status; the account is refilled from the testnet faucet | live run |
+
+## 4l. ASVS 5.0.0 requirements checked in slice S6
+
+- v5.0.0-11.4.1 and 11.4.3 (approved, collision-resistant hash functions for data integrity): SHA-256 fingerprints, the same as the record.
+- v5.0.0-13.2.4 (an allowlist of outside systems): the server sends only to the Hedera testnet nodes, the audit reads only the testnet mirror node.
+- v5.0.0-16.3.4 (security control failures logged): a failed or refused anchor is logged with the network's status, never with the key.
+- v5.0.0-16.5.2 (keep working when an outside resource fails): anchoring is off the live path.
 
 ## 5. ASVS 5.0.0 chapters in scope
 

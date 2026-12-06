@@ -60,3 +60,7 @@ Mutants that survive on purpose, because no test can see them:
 | `Jms.factory`: the call to `setTrustAllPackages(false)` removed | ActiveMQ already trusts no package by default; the call keeps that choice visible and safe from a changed default. |
 | `SerialFilters.installJvmFilter`: the call to `install` (no test reaches it under PIT) | It sets the filter for the whole JVM, once, which PIT's worker cannot host. Every program calls it at start (the server, the judge app, the projector, the bot, the organizer tool and the console); the decision it makes lives in `install`, which has its own tests. |
 | `AuditCli.main`: the call to `System.exit` | It ends the JVM, which no test can host. The decision it passes on, the exit code, comes from `AuditCli.run`, which `AuditCliTest` checks for 0, 1 and 2. |
+| `OffsiteCopy.report`, `AnchorWorker.report`: the log line and its "changed?" test | They only write the state to the server's log; the state itself (`state()`) is checked by the tests. |
+| `AuditCli.indexOfProblems`: `i >= 0` made `i > 0` | The report always starts with its title, so the problems line is never at position 0. |
+| `RestoreCli.main`, `AnchorTopicCli.main` | Thin command-line entries that end the JVM; their work is in `Restore` and `AnchorTopicCli.topicCreation`, which have tests, and both were run for real (the performed restore, the live topic). |
+| `JdbcOffsiteStore` (only when run as root) | PostgreSQL refuses to run as root, so its tests skip in a root container; in CI, which is not root, they run and kill these mutants. |

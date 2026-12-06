@@ -36,6 +36,12 @@ esac
 OFFSITE_URL=$(meta ferforge-offsite-url)
 SERVER_KEY=$(meta ferforge-server-key)
 SERVER_KEY_PUBLIC=$(meta ferforge-server-key-public)
+# Slice S6, optional and secret (never printed): the Hedera testnet account that pays, the anchor
+# topic and its submit key (ADR 0016). All four or none.
+HEDERA_OPERATOR_ID=$(meta ferforge-hedera-operator-id)
+HEDERA_OPERATOR_KEY=$(meta ferforge-hedera-operator-key)
+HEDERA_TOPIC=$(meta ferforge-hedera-topic)
+HEDERA_SUBMIT_KEY=$(meta ferforge-hedera-submit-key)
 
 if [ -n "$IMAGE" ]; then
   # Registry login with the machine account's short-lived token from the metadata server (no key
@@ -64,7 +70,12 @@ if [ -n "$IMAGE" ]; then
     -e FERFORGE_RMI_HOSTNAME="$TS_IP" \
     -e FERFORGE_ORGANIZER_CODE="$ORGANIZER_CODE" \
     -e FERFORGE_OFFSITE_URL="$OFFSITE_URL" \
+    -e FERFORGE_HEDERA_OPERATOR_ID="$HEDERA_OPERATOR_ID" \
+    -e FERFORGE_HEDERA_OPERATOR_KEY="$HEDERA_OPERATOR_KEY" \
+    -e FERFORGE_HEDERA_TOPIC="$HEDERA_TOPIC" \
+    -e FERFORGE_HEDERA_SUBMIT_KEY="$HEDERA_SUBMIT_KEY" \
     "$IMAGE"
+  unset HEDERA_OPERATOR_KEY HEDERA_SUBMIT_KEY
   # The server's start line (ports, record size, key fingerprint; never a code) goes to the serial
   # console: wait for it, up to two minutes, instead of guessing how long the start takes.
   for _ in $(seq 1 60); do

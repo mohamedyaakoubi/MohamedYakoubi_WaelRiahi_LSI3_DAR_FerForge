@@ -84,7 +84,8 @@ public final class Journal implements AutoCloseable {
     /** The records from {@code position} on, at most {@code most} (for the off-site copy). */
     public synchronized List<Entry> from(long position, int most) {
         int start = (int) Math.min(Math.max(position, 0), entries.size());
-        return List.copyOf(entries.subList(start, Math.min(entries.size(), start + most)));
+        int end = (int) Math.min(entries.size(), (long) start + Math.max(most, 0)); // long: start + most may pass Integer.MAX_VALUE
+        return List.copyOf(entries.subList(start, end));
     }
 
     /** The exact line of a record, as written to the file. */

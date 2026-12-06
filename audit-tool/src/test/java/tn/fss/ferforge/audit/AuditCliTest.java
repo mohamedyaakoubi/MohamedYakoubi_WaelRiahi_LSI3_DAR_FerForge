@@ -60,6 +60,73 @@ class AuditCliTest {
         assertTrue(out.toString(StandardCharsets.UTF_8).contains("comments: 0 match the fingerprints the judges signed"));
     }
 
+    private static MirrorNode mirror(String topicBody, String messagesBody) {
+        return new MirrorNode(path -> path.contains("/messages") ? messagesBody : topicBody);
+    }
+
+    private static String anchorMessage(long position, String head) {
+        String base64 = java.util.Base64.getEncoder().encodeToString(new tn.fss.ferforge.common.record.Anchor("e", position, head).toMessage());
+        return "{\"messages\":[{\"sequence_number\":1,\"consensus_timestamp\":\"1765000000.1\",\"message\":\"" + base64
+                + "\"}],\"links\":{\"next\":null}}";
+    }
+
+    private static final String SOUND_TOPIC = "{\"admin_key\":null,\"submit_key\":{\"_type\":\"ED25519\",\"key\":\"ab\"},\"deleted\":false}";
+
+    @Test
+    void withAnchorsTheLedgerIsComparedWithTheRecord() throws Exception {
+        Path file = record(false);
+        String head = RecordChain.parse(Files.readAllLines(file).get(1)).hash();
+        assertEquals(0, AuditCli.run(new String[] {file.toString(), "--anchors", "0.0.77", "--event", "e"},
+                new PrintStream(out, true, StandardCharsets.UTF_8), new PrintStream(err, true, StandardCharsets.UTF_8),
+                mirror(SOUND_TOPIC, anchorMessage(1, head))));
+        String text = out.toString(StandardCharsets.UTF_8);
+        assertTrue(text.contains("anchors: 1 checked; the record is anchored up to record 1 (consensus time 1765000000.1); no later record"), text);
+        assertTrue(text.strip().endsWith("problems: none"), text);
+    }
+
+    @Test
+    void anAnchorThatDisagreesGivesExitCode1() throws Exception {
+        Path file = record(false);
+        assertEquals(1, AuditCli.run(new String[] {file.toString(), "--anchors", "0.0.77", "--event", "e"},
+                new PrintStream(out, true, StandardCharsets.UTF_8), new PrintStream(err, true, StandardCharsets.UTF_8),
+                mirror(SOUND_TOPIC, anchorMessage(1, "f".repeat(64)))));
+        String text = out.toString(StandardCharsets.UTF_8);
+        assertTrue(text.contains("problems: 1"), text);
+        assertTrue(text.contains("  anchor: anchor 1 (consensus time 1765000000.1) names record 1 with another fingerprint"), text);
+    }
+
+    @Test
+    void anchorsNeedATopicAndAnEvent() throws Exception {
+        assertEquals(2, run(record(false).toString(), "--anchors", "0.0.77"));
+        assertEquals(2, run(record(false).toString(), "--event", "e", "--anchors"));
+        assertEquals(2, run(record(false).toString(), "--anchors", "0.0.77", "--event"));
+        err.reset();
+        assertEquals(2, run(record(false).toString(), "--unknown"));
+        assertTrue(err.toString(StandardCharsets.UTF_8).startsWith("usage:"));
+    }
+
+    @Test
+    void aBrokenChainIsNeverComparedWithTheLedger() throws Exception {
+        int[] calls = {0};
+        MirrorNode counting = new MirrorNode(path -> {
+            calls[0]++;
+            return SOUND_TOPIC;
+        });
+        assertEquals(1, AuditCli.run(new String[] {record(true).toString(), "--anchors", "0.0.77", "--event", "e"},
+                new PrintStream(out, true, StandardCharsets.UTF_8), new PrintStream(err, true, StandardCharsets.UTF_8), counting));
+        assertEquals(0, calls[0]);
+    }
+
+    @Test
+    void theReportHasExactlyOneProblemsLine() throws Exception {
+        Path file = record(false);
+        String head = RecordChain.parse(Files.readAllLines(file).get(1)).hash();
+        AuditCli.run(new String[] {file.toString(), "--anchors", "0.0.77", "--event", "e"},
+                new PrintStream(out, true, StandardCharsets.UTF_8), new PrintStream(err, true, StandardCharsets.UTF_8),
+                mirror(SOUND_TOPIC, anchorMessage(1, head)));
+        assertEquals(1, out.toString(StandardCharsets.UTF_8).lines().filter(l -> l.startsWith("problems:")).count());
+    }
+
     @Test
     void missingFilesOrWrongArgumentsGiveExitCode2() throws Exception {
         assertEquals(2, run());

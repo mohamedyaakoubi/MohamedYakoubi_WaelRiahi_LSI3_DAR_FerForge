@@ -34,6 +34,15 @@
             <artifactId>slf4j-simple</artifactId>
         </dependency>
         <dependency>
+            <!-- Anchors on the Hedera testnet (slice S6). -->
+            <groupId>com.hedera.hashgraph</groupId>
+            <artifactId>sdk</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-netty-shaded</artifactId>
+        </dependency>
+        <dependency>
             <!-- The off-site copy to Neon (slice S5). -->
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>

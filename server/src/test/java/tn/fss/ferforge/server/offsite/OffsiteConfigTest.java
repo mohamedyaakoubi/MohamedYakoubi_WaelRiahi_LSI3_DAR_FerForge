@@ -34,6 +34,7 @@ class OffsiteConfigTest {
     void thePasswordNeverAppearsInItsTextOrInAnError() {
         OffsiteConfig c = OffsiteConfig.parse("postgresql://u:" + SECRET + "@h.example.org/d", "e1");
         assertFalse(c.toString().contains(SECRET));
+        assertEquals("off-site copy to jdbc:postgresql://h.example.org:5432/d as u, event e1", c.toString());
         assertFalse(c.jdbcUrl().contains(SECRET));
         for (String bad : new String[] {"mysql://u:" + SECRET + "@h/d", "postgresql://u:" + SECRET + "@h", "postgresql://h/d",
                 "not a url " + SECRET}) {
