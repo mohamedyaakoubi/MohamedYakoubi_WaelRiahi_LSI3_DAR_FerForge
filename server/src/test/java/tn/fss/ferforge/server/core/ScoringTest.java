@@ -99,6 +99,35 @@ class ScoringTest {
     }
 
     @Test
+    void aJudgeWhoCallsTooOftenIsAskedToWaitWithoutAnyWrite() {
+        assertTrue(f.engine.submit(eval("s-0", "team-a")).accepted());
+        for (int i = 1; i < 30; i++) { // 29 more calls, each refused for its own reason
+            assertEquals("this judge already evaluated this team in this round", f.engine.submit(eval("s-" + i, "team-a")).reason());
+        }
+        int size = f.journal.size();
+        int published = f.published.size();
+        Receipt busy = f.engine.submit(eval("s-30", "team-b"));
+        assertFalse(busy.accepted());
+        assertEquals(Receipt.BUSY, busy.reason());
+        assertEquals(size, f.journal.size(), "nothing is written");
+        assertEquals(published, f.published.size(), "nothing is published");
+        assertTrue(f.engine.submit(eval("s-0", "team-a")).accepted(), "a resent evaluation still gets its receipt");
+        f.clock.advanceSeconds(2);
+        assertTrue(f.engine.submit(eval("s-30", "team-b")).accepted(), "one more call after 2 s");
+    }
+
+    @Test
+    void forgedCallsInAJudgesNameNeverUseThatJudgesAllowance() {
+        KeyPair stranger = Ed25519Keys.generate();
+        for (int i = 0; i < 100; i++) {
+            SignedScore forged = f.evaluation(stranger, "judge-1", "x-" + i, "team-a", EngineFixture.middleMarks(),
+                    EngineFixture.goodWords());
+            assertEquals("bad signature", f.engine.submit(forged).reason());
+        }
+        assertTrue(f.engine.submit(eval("s-1", "team-a")).accepted());
+    }
+
+    @Test
     void aReusedIdWithOtherContentIsRefused() {
         f.engine.submit(eval("s-1", "team-a"));
         assertEquals("score id already used with other content", f.engine.submit(eval("s-1", "team-b")).reason());

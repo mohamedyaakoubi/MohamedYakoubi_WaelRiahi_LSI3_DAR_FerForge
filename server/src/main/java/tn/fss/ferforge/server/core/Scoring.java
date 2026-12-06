@@ -19,8 +19,9 @@ import tn.fss.ferforge.common.score.ScorePayload;
 
 /**
  * Accepts or refuses signed evaluations (design F3 to F5, F8, F10; threat model T2, T6, T13, T25,
- * T26, T29). Checks in order: shape, a resent id, the round, the team, the judge, the signature,
- * a conflict of interest, the round's plan (F9), one evaluation per judge and team, the grid's rules. The words go to
+ * T26, T29, T76). Checks in order: shape, a resent id, the round, the team, the judge, the signature,
+ * the judge's allowance of calls, a conflict of interest, the round's plan (F9), one evaluation per
+ * judge and team, the grid's rules. The words go to
  * the feedback store, the record keeps only their fingerprint. Not thread-safe on its own: the
  * engine's lock guards it.
  */
@@ -38,6 +39,7 @@ final class Scoring {
     private final EventState state;
     private final Enrollment enrollment;
     private final Ranking ranking;
+    private final CallLimit calls;
 
     private final Map<String, Map<String, long[]>> totals = new HashMap<>(); // round -> team -> {sum, count}
     private final Set<String> evaluated = new HashSet<>(); // "round|judge|team"
@@ -53,6 +55,7 @@ final class Scoring {
         this.state = state;
         this.enrollment = enrollment;
         this.ranking = ranking;
+        this.calls = CallLimit.forScores(clock);
     }
 
     Receipt submit(SignedScore score) {
@@ -131,6 +134,9 @@ final class Scoring {
         }
         if (!ScorePayload.verify(score, judge.get().publicKey())) {
             return Optional.of("bad signature");
+        }
+        if (!calls.tryCall(score.judgeId())) {
+            return Optional.of(Receipt.BUSY);
         }
         if (score.teamId().equals(judge.get().ownTeam())) {
             return Optional.of("conflict of interest: a judge never evaluates their own team");

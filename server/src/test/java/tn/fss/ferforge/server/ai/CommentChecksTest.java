@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,6 +24,8 @@ import tn.fss.ferforge.common.dto.Criterion;
 import tn.fss.ferforge.common.dto.Grid;
 import tn.fss.ferforge.common.dto.RoundView;
 import tn.fss.ferforge.common.score.CheckPayload;
+import tn.fss.ferforge.server.core.CallLimit;
+import tn.fss.ferforge.server.core.Clock;
 
 /** F14 a and threat model T70 to T72: who may ask for a check, what it costs, and how the answer comes back. */
 class CommentChecksTest {
@@ -85,6 +88,37 @@ class CommentChecksTest {
         assertEquals(CheckAnswer.working(), checks.check(request("a", "A weak idea.")));
         work();
         assertEquals(2, asked.size());
+    }
+
+    @Test
+    void aJudgeWhoAsksTooOftenIsAskedToWaitAndForgedAsksUseNoAllowance() {
+        AtomicLong now = new AtomicLong();
+        Clock clock = new Clock() {
+            @Override
+            public long monotonicNanos() {
+                return now.get();
+            }
+
+            @Override
+            public long wallMillis() {
+                return 0;
+            }
+        };
+        CommentChecks limited = new CommentChecks(this::round, id -> Optional.ofNullable(keys.get(id)), helpers, waiting::add,
+                new CallLimit(3, 500_000_000L, clock));
+        CheckRequest forged = CheckPayload.sign(rev2.getPrivate(), "rev-1", "f", "idea", 5, "A brilliant idea.", "n1");
+        for (int i = 0; i < 10; i++) {
+            assertEquals(CheckAnswer.refused("unknown judge or bad signature"), limited.check(forged));
+        }
+        CheckRequest r = request("a", "A brilliant idea.");
+        for (int i = 0; i < 3; i++) {
+            assertEquals(CheckAnswer.working(), limited.check(r));
+        }
+        assertEquals(CheckAnswer.refused(CommentChecks.TOO_OFTEN), limited.check(r));
+        now.addAndGet(500_000_000L);
+        assertEquals(CheckAnswer.working(), limited.check(r), "one more ask after half a second");
+        work();
+        assertEquals(1, asked.size(), "the refused asks cost nothing");
     }
 
     @Test
