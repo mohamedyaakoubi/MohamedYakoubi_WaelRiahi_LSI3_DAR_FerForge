@@ -166,7 +166,7 @@ class AuditTest {
         assertTrue(Audit.check(lines, feedback).commentsGiven());
         assertFalse(Audit.check(lines, null).commentsGiven());
         List<String> text = Audit.describe(Audit.check(lines, feedback), "journal.jsonl");
-        assertEquals(List.of("Fer forgé audit of journal.jsonl", "chain: broken, nothing after the first bad record can be trusted",
+        assertEquals(List.of("Fer forge audit of journal.jsonl", "chain: broken, nothing after the first bad record can be trusted",
                 "problems: 1", "  chain: record 1 does not match its fingerprint"), text);
     }
 
@@ -175,7 +175,7 @@ class AuditTest {
         organizerAndJudge();
         score("s-1", "judge-1", judge);
         List<String> text = Audit.describe(Audit.check(lines, null), "journal.jsonl");
-        assertEquals("Fer forgé audit of journal.jsonl", text.get(0));
+        assertEquals("Fer forge audit of journal.jsonl", text.get(0));
         assertTrue(text.contains("chain: 4 records, ok; head fingerprint " + prev));
         assertTrue(text.contains("judges' signatures: 1 of 1 scores verified"));
         assertTrue(text.contains("organizer's signatures: 1 records verified, 0 written before commands were recorded"));

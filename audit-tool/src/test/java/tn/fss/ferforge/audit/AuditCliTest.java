@@ -40,8 +40,15 @@ class AuditCliTest {
     void aSoundRecordEndsWithNoProblemAndExitCode0() throws Exception {
         assertEquals(0, run(record(false).toString()));
         String text = out.toString(StandardCharsets.UTF_8);
-        assertTrue(text.startsWith("Fer forgé audit of journal.jsonl"), text);
+        assertTrue(text.startsWith("Fer forge audit of journal.jsonl"), text);
         assertTrue(text.strip().endsWith("problems: none"), text);
+    }
+
+    @Test
+    void theReportIsPlainAsciiSoEveryConsoleShowsItTheSame() throws Exception {
+        assertEquals(0, run(record(false).toString()));
+        String text = out.toString(StandardCharsets.UTF_8);
+        assertTrue(text.chars().allMatch(c -> c < 128), "a Windows console showed the e with an accent as a broken character (issue #5): " + text);
     }
 
     @Test

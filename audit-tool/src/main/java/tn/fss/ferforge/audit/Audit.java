@@ -162,7 +162,7 @@ public final class Audit {
     /** The report as lines for a person, the last one saying whether anything is wrong. */
     public static List<String> describe(Report r, String name) {
         List<String> text = new ArrayList<>();
-        text.add("Fer forgé audit of " + name);
+        text.add("Fer forge audit of " + name); // plain ASCII: a Windows console garbled the accent (issue #5)
         if (r.records() == 0 && !r.ok()) {
             text.add("chain: broken, nothing after the first bad record can be trusted");
         } else {
