@@ -46,6 +46,26 @@ class OrganizerCliTest {
     }
 
     @Test
+    void theFairnessReportGoesToAFileAndAChoiceCitesIt() throws Exception {
+        var fairness = OrganizerCli.parse(new String[] {"fairness", "R1", "report.json"});
+        assertEquals(Map.of("roundId", "R1"), fairness.arguments());
+        assertEquals(Path.of("report.json"), fairness.reportFile());
+        assertEquals(Map.of("roundId", "R1", "ranking", "adjusted", "reportHash", "abc", "reason", "one harsh judge"),
+                OrganizerCli.parse(new String[] {"choose-ranking", "R1", "adjusted", "abc", "one", "harsh", "judge"}).arguments());
+        assertEquals("usage: fairness ROUND REPORT.json",
+                assertThrows(IllegalArgumentException.class, () -> OrganizerCli.parse(new String[] {"fairness", "R1"})).getMessage());
+        assertEquals("usage: choose-ranking ROUND raw|adjusted REPORT-FINGERPRINT REASON...", assertThrows(IllegalArgumentException.class,
+                () -> OrganizerCli.parse(new String[] {"choose-ranking", "R1", "raw", "abc"})).getMessage());
+    }
+
+    @Test
+    void theReportFileHoldsExactlyWhatTheFingerprintCovers() throws Exception {
+        Path file = dir.resolve("report.json");
+        assertEquals(Map.of("reportHash", "h"), OrganizerCli.writeReport(file, Map.of("report", "{\"flags\":[]}", "reportHash", "h")));
+        assertEquals("{\"flags\":[]}", Files.readString(file, StandardCharsets.UTF_8), "no line end added: the hash must match the file");
+    }
+
+    @Test
     void issueCodesTakesOwnTeamsAndAValidity() throws Exception {
         var request = OrganizerCli.parse(new String[] {"issue-codes", "codes.csv", "--hours", "48", "rev-1:team-01", "judge-1"});
         assertEquals(Path.of("codes.csv"), request.codesFile());

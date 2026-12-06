@@ -40,7 +40,7 @@ class ScoreServiceImplTest {
         try (Journal journal = Journal.open(dir.resolve("j.jsonl"));
              FeedbackStore feedback = FeedbackStore.open(dir.resolve("f.jsonl"))) {
             Engine engine = new Engine(journal, feedback, Clock.SYSTEM, serverKeys, Codes.hash(CODE), event -> { });
-            OrganizerServiceImpl organizerService = new OrganizerServiceImpl(0, engine);
+            OrganizerServiceImpl organizerService = new OrganizerServiceImpl(0, engine, tn.fss.ferforge.server.fairness.FairnessService.off());
             ScoreServiceImpl scoreService = new ScoreServiceImpl(0, engine);
             try {
                 assertTrue(organizerService.enrollOrganizer(CODE, Ed25519Keys.encodePublic(organizer.getPublic())).accepted());

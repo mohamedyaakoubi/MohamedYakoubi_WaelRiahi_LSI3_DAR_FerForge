@@ -15,7 +15,9 @@ import tn.fss.ferforge.common.dto.SignedCommand;
  * {@code revoke-code} (judgeId), {@code set-on-time} (teamId, onTime), {@code open-round}
  * (roundId, durationSeconds, optional teams, optional reviewersPerTeam: a plan of k reviewers per
  * team, design F9), {@code plan} (reviewersPerTeam, optional teams: a preview), {@code extend-round} (roundId, extraSeconds,
- * reason), {@code close-round} (roundId), {@code status} (none), {@code progress} (none).
+ * reason), {@code close-round} (roundId), {@code status} (none), {@code progress} (none),
+ * {@code fairness} (roundId: flags and a report, changes nothing), {@code choose-ranking} (roundId,
+ * ranking raw or adjusted, reportHash, reason: design F12).
  */
 public interface OrganizerService extends Remote {
 

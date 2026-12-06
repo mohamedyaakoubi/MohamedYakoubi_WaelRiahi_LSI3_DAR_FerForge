@@ -30,20 +30,26 @@ final class OrganizerCommands {
     /** Event, team, judge and round ids: names the organizer types, short and plain. */
     private static final Pattern NAME_ID = Pattern.compile("[A-Za-z0-9-]{1,32}");
 
+    /** A SHA-256 fingerprint in hex. */
+    private static final Pattern FINGERPRINT = Pattern.compile("[0-9a-f]{64}");
+
     private final Enrollment enrollment;
     private final EventState state;
     private final Scoring scoring;
     private final Ranking ranking;
+    private final RankingChoices choices;
     private final Clock clock;
     private final RecordWriter record;
     private long lastSeq;
     private LastCommand lastCommand;
 
-    OrganizerCommands(Enrollment enrollment, EventState state, Scoring scoring, Ranking ranking, Clock clock, RecordWriter record) {
+    OrganizerCommands(Enrollment enrollment, EventState state, Scoring scoring, Ranking ranking, RankingChoices choices,
+                      Clock clock, RecordWriter record) {
         this.enrollment = enrollment;
         this.state = state;
         this.scoring = scoring;
         this.ranking = ranking;
+        this.choices = choices;
         this.clock = clock;
         this.record = record;
     }
@@ -94,6 +100,8 @@ final class OrganizerCommands {
                 case "status" -> status();
                 case "progress" -> progress();
                 case "plan" -> plan(args);
+                case "fairness" -> fairness(args);
+                case "choose-ranking" -> chooseRanking(args, command.seq());
                 default -> CommandResult.refused("unknown command");
             };
         } catch (Refusal | IllegalArgumentException e) {
@@ -224,6 +232,25 @@ final class OrganizerCommands {
         return CommandResult.done("plan for " + teams.size() + " teams and " + plan.teamsByJudge().size() + " judges", data);
     }
 
+    /** Only checks the command: the analysis runs after the engine's lock is free ({@code FairnessService}). */
+    private CommandResult fairness(Map<String, Object> args) {
+        String roundId = id(args.get("roundId"), "round id");
+        if (!state.roundIdUsed(roundId)) {
+            throw new Refusal("unknown round " + roundId);
+        }
+        return CommandResult.done("round " + roundId, Map.of("roundId", roundId));
+    }
+
+    private CommandResult chooseRanking(Map<String, Object> args, long seq) {
+        String roundId = id(args.get("roundId"), "round id");
+        if (!(args.get("reportHash") instanceof String hash) || !FINGERPRINT.matcher(hash).matches()) {
+            throw new Refusal("give the report's fingerprint (64 letters and digits)");
+        }
+        String chosen = text(args.get("ranking"), "ranking", 20);
+        choices.choose(roundId, chosen, hash, text(args.get("reason"), "reason", 200), seq);
+        return CommandResult.done("the " + chosen + " ranking counts for round " + roundId, Map.of());
+    }
+
     /** The round's teams: all of the event's, or the ones listed, each known and once. */
     @SuppressWarnings("unchecked")
     private static List<String> roundTeams(EventState.EventInfo event, Object listed) {
@@ -304,6 +331,7 @@ final class OrganizerCommands {
                 expected += state.owedBy(judgeId, enrollment.judge(judgeId).orElseThrow().ownTeam()).size();
             }
             long done = scoring.evaluationsIn(round.id());
+            data.put("rankingChosen", choices.chosen(round.id()));
             data.put("evaluations", String.valueOf(done));
             data.put("missing", String.valueOf(Math.max(0, expected - done)));
         }

@@ -1,6 +1,7 @@
 package tn.fss.ferforge.organizer;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -29,6 +30,8 @@ import tn.fss.ferforge.common.security.SerialFilters;
  * close-round ROUND
  * status
  * progress
+ * fairness ROUND REPORT.json
+ * choose-ranking ROUND raw|adjusted REPORT-FINGERPRINT REASON...
  * </pre>
  *
  * Environment: {@code FERFORGE_HOST} (default localhost), {@code FERFORGE_ORGANIZER_PROFILE}
@@ -43,7 +46,7 @@ public final class OrganizerCli {
         RmiTimeouts.install(); // calls end after a time limit instead of waiting on a dead connection
         if (args.length == 0) {
             System.err.println("commands: enroll, create-event, issue-codes, revoke-code, set-on-time, open-round, "
-                    + "extend-round, close-round, status, progress, plan");
+                    + "extend-round, close-round, status, progress, plan, fairness, choose-ranking");
             System.exit(2);
         }
         Map<String, String> env = System.getenv();
@@ -62,14 +65,21 @@ public final class OrganizerCli {
             writeCodes(request.codesFile(), request.arguments(), result.data());
             System.out.println(result.message() + "; written to " + request.codesFile());
         } else {
+            Map<String, String> shown = request.reportFile() != null && result.ok()
+                    ? writeReport(request.reportFile(), result.data()) : result.data();
             System.out.println((result.ok() ? "" : "refused: ") + result.message());
-            new java.util.TreeMap<>(result.data()).forEach((k, v) -> System.out.println("  " + k + ": " + v));
+            new java.util.TreeMap<>(shown).forEach((k, v) -> System.out.println("  " + k + ": " + v));
         }
         System.exit(result.ok() ? 0 : 1);
     }
 
-    /** A parsed command line: the command, its arguments, and where codes go for issue-codes. */
-    record Request(String command, Map<String, Object> arguments, Path codesFile) {}
+    /** A parsed command line: the command, its arguments, and the file for issue-codes' codes or fairness' report. */
+    record Request(String command, Map<String, Object> arguments, Path codesFile, Path reportFile) {
+
+        Request(String command, Map<String, Object> arguments, Path codesFile) {
+            this(command, arguments, codesFile, null);
+        }
+    }
 
     static Request parse(String[] args) throws IOException {
         List<String> rest = new ArrayList<>(Arrays.asList(args).subList(1, args.length));
@@ -134,6 +144,18 @@ public final class OrganizerCli {
                 need(rest, 1, "close-round ROUND");
                 a.put("roundId", rest.get(0));
             }
+            case "fairness" -> {
+                need(rest, 2, "fairness ROUND REPORT.json");
+                a.put("roundId", rest.get(0));
+                return new Request("fairness", a, null, Path.of(rest.get(1)));
+            }
+            case "choose-ranking" -> {
+                need(rest, 4, "choose-ranking ROUND raw|adjusted REPORT-FINGERPRINT REASON...");
+                a.put("roundId", rest.get(0));
+                a.put("ranking", rest.get(1));
+                a.put("reportHash", rest.get(2));
+                a.put("reason", String.join(" ", rest.subList(3, rest.size())));
+            }
             case "status", "progress" -> {
                 // no arguments
             }
@@ -146,6 +168,14 @@ public final class OrganizerCli {
         if (rest.size() < count) {
             throw new IllegalArgumentException("usage: " + usage);
         }
+    }
+
+    /** Writes the report exactly as its fingerprint covers it; returns what is left to show on the screen. */
+    static Map<String, String> writeReport(Path file, Map<String, String> data) throws IOException {
+        Files.writeString(file, data.get("report"));
+        Map<String, String> shown = new LinkedHashMap<>(data);
+        shown.remove("report");
+        return shown;
     }
 
     /** The codes of an issue-codes command go to the codes file, never to the screen (T16). */

@@ -15,11 +15,12 @@ import tn.fss.ferforge.server.offsite.OffsiteConfig;
  * through signed commands, not here. The organizer's one-time bootstrap code is a secret: only its
  * fingerprint is kept, and it is never logged. The off-site copy is on only when
  * {@code FERFORGE_OFFSITE_URL} is set; its event name is {@code FERFORGE_OFFSITE_EVENT}, or the data
- * folder's name.
+ * folder's name. The fairness analysis is on only when {@code FERFORGE_BRIDGE} names the CORBA bridge.
  */
 public record ServerConfig(Path dataDir, int registryPort, int objectPort, String brokerBind, String presenceBind,
                            String organizerCodeHash, Optional<OffsiteConfig> offsite, Optional<AnchorSettings> anchor,
-                           Optional<AiSettings> ai) {
+                           Optional<AiSettings> ai,
+                           Optional<InetSocketAddress> bridge) {
 
     public static ServerConfig fromEnvironment(Map<String, String> env) {
         String code = env.getOrDefault("FERFORGE_ORGANIZER_CODE", "");
@@ -43,7 +44,9 @@ public record ServerConfig(Path dataDir, int registryPort, int objectPort, Strin
                 Codes.hash(code),
                 offsite,
                 anchor,
-                AiSettings.fromEnvironment(env));
+                AiSettings.fromEnvironment(env),
+                Optional.of(env.getOrDefault("FERFORGE_BRIDGE", "").strip()).filter(b -> !b.isEmpty())
+                        .map(b -> address(b, "FERFORGE_BRIDGE must look like bridge:7070")));
         config.presenceAddress(); // a wrong address stops the start here, not later
         return config;
     }
@@ -68,10 +71,16 @@ public record ServerConfig(Path dataDir, int registryPort, int objectPort, Strin
 
     /** The UDP address of the presence port, from "host:port". */
     public InetSocketAddress presenceAddress() {
-        int colon = presenceBind.lastIndexOf(':');
-        if (colon <= 0 || colon == presenceBind.length() - 1) {
-            throw new IllegalArgumentException("FERFORGE_PRESENCE_BIND must look like 0.0.0.0:9876");
+        InetSocketAddress address = address(presenceBind, "FERFORGE_PRESENCE_BIND must look like 0.0.0.0:9876");
+        return new InetSocketAddress(address.getHostString(), address.getPort());
+    }
+
+    /** "host:port", with the host's name not looked up yet. */
+    private static InetSocketAddress address(String text, String problem) {
+        int colon = text.lastIndexOf(':');
+        if (colon <= 0 || colon == text.length() - 1) {
+            throw new IllegalArgumentException(problem);
         }
-        return new InetSocketAddress(presenceBind.substring(0, colon), Integer.parseInt(presenceBind.substring(colon + 1)));
+        return InetSocketAddress.createUnresolved(text.substring(0, colon), Integer.parseInt(text.substring(colon + 1)));
     }
 }

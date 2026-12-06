@@ -34,7 +34,7 @@ public final class Audit {
     /** The record types an organizer command writes, with that command's name. */
     private static final Map<String, String> COMMAND_OF = Map.of("event-created", "create-event", "code-issued", "issue-codes",
             "code-revoked", "revoke-code", "team-on-time", "set-on-time", "round-opened", "open-round",
-            "round-extended", "extend-round", "round-closed", "close-round");
+            "round-extended", "extend-round", "round-closed", "close-round", "ranking-chosen", "choose-ranking");
 
     private Audit() {}
 
@@ -125,10 +125,18 @@ public final class Audit {
             if (organizerKey == null || !CommandPayload.verify(command, organizerKey)) {
                 return "the command of " + type + " is not signed by the organizer";
             }
+            if (type.equals("ranking-chosen") && !sameChoice(p, CanonicalJson.read(command.argsJson()))) {
+                return "the recorded ranking choice is not the one the organizer signed"; // T57
+            }
             return null;
         } catch (RuntimeException e) {
             return "the command of " + type + " cannot be read";
         }
+    }
+
+    private static boolean sameChoice(Map<String, Object> recorded, Map<String, Object> signed) {
+        return List.of("roundId", "ranking", "reportHash").stream()
+                .allMatch(field -> recorded.get(field) != null && recorded.get(field).equals(signed.get(field)));
     }
 
     @SuppressWarnings("unchecked")

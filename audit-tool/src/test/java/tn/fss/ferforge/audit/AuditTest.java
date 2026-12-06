@@ -182,4 +182,29 @@ class AuditTest {
         assertTrue(text.contains("comments: not checked (no comments file given)"));
         assertEquals("problems: none", text.get(text.size() - 1));
     }
+
+    private void choice(String recordedRanking, KeyPair key) {
+        String hash = "a".repeat(64);
+        add("ranking-chosen", Map.of("seq", 9L, "roundId", "R1", "ranking", recordedRanking, "reportHash", hash, "basedOnRecords", 3L,
+                "reason", "one harsh judge", "command", signed("choose-ranking", Map.of("roundId", "R1", "ranking", "adjusted",
+                        "reportHash", hash, "reason", "one harsh judge"), 9, key)));
+    }
+
+    @Test
+    void theOrganizersRankingChoiceIsVerified() {
+        organizerAndJudge();
+        choice("adjusted", organizer);
+        Audit.Report report = Audit.check(lines, null);
+        assertEquals(List.of(), report.problems());
+        assertEquals(2, report.commandsVerified());
+    }
+
+    @Test
+    void aRankingChoiceTheOrganizerDidNotMakeIsFound() {
+        organizerAndJudge();
+        choice("adjusted", Ed25519Keys.generate());
+        choice("raw", organizer); // the signed command says adjusted (T57)
+        assertEquals(List.of("record 3: the command of ranking-chosen is not signed by the organizer",
+                "record 4: the recorded ranking choice is not the one the organizer signed"), Audit.check(lines, null).problems());
+    }
 }
