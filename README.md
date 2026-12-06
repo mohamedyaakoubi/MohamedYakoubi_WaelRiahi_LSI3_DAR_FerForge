@@ -57,6 +57,7 @@ This builds the nine modules and runs every test, including one test that starts
 | `desktop-ui` | The look shared by the three windows: AtlantaFX themes with our colours, status chips and a dark-theme switch. Its test checks every text colour against WCAG AA (4.5:1) in both themes. Start a window with `FERFORGE_THEME=dark` for the dark theme; the projector stays light |
 | `judge-bot` | A judge without a window, for delay measurements and load tests |
 | `gateway` | The web gateway: HTTP and WebSocket for the public page, with its limits and checks |
+| `load-test` | Many judges and web viewers at once, with the delays they see ([docs/load-test.md](docs/load-test.md)) |
 
 The folder `web` is the public page (TypeScript): live ranking, audit status, peer-review form.
 
@@ -236,7 +237,7 @@ It checks the whole chain and every comment before writing anything, never write
 
 ## Deployment
 
-The server runs as a container on one cloud machine ([deploy/server.Dockerfile](deploy/server.Dockerfile), [deploy/vm-startup.sh](deploy/vm-startup.sh)). Its RMI, JMS and presence (UDP) ports are published on a private network (Tailscale) only and never face the internet; the machine itself has no SSH or RDP access from the internet.
+The server runs as a container on one cloud machine ([deploy/server.Dockerfile](deploy/server.Dockerfile), [deploy/vm-startup.sh](deploy/vm-startup.sh)). Its RMI, JMS and presence (UDP) ports are published on a private network (Tailscale) only and never face the internet; the machine itself has no SSH or RDP access from the internet. The server container runs with a read-only root file system, no Linux capability, memory and process limits, a health check and rotated logs. RMI and JMS rely on the private network's WireGuard encryption instead of TLS of their own ([ADR 0020](docs/adr/0020-the-private-network-carries-rmi-and-jms-without-tls.md)). Load and delay results: [docs/load-test.md](docs/load-test.md).
 
 ## Team
 

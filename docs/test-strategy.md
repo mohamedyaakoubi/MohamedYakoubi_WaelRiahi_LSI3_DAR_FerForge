@@ -47,6 +47,8 @@ Left out, on purpose:
 | `FerForgeServer` (the server's wiring class) | It only starts the broker, the registry and JNDI. It installs the JVM-wide deserialization filter and opens network ports, which PIT's worker process cannot host (PIT talks to its worker through Java serialization). Its rules live in classes PIT does mutate (`ServerKeys`, `ServerConfig`, the engine's parts, `Journal`, `FeedbackStore`). | `WalkingSkeletonTest`, in every normal build |
 | `WalkingSkeletonTest` as a PIT test | Same reason: it needs the JVM-wide filter. | It runs in every normal build |
 | The JavaFX screens (`JudgeApp`, `EvaluationFormView`, `ProjectorApp`, the organizer's `ConsoleApp`) and the other apps and tools | Screens and small clients; their logic has unit tests (`EvaluationForm`, `JudgeStatus`, `RankingBoard`, `ProjectorStatus`, `OrganizerClient`, `OrganizerCli`, `EventFile`, `CodesFile`, `ConsoleModel`, `ConsoleConnection`, `BotEvaluation`, `OutboxRun`). | Unit tests, and the two-machine run of each slice |
+| The load tool (`load-test`) | A measuring tool, not part of the running system; its own numbers are checked against hand-made logs. | `LoadPlanTest`, `EventLogTest`, `LoadReportTest`, `StatsTest`, `ResetProbeTest`; the runs in [load-test.md](load-test.md) |
+| `DeploymentFilesTest` reads `deploy/` files | It checks text the build never runs (the start script and the image file); a mutant in Java code cannot change it. | It fails when a lock on the server container is removed (seen failing before the S11 hardening) |
 
 Mutants that survive on purpose, because no test can see them:
 
