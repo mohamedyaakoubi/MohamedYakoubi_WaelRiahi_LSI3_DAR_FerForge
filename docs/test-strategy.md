@@ -38,7 +38,7 @@ Each slice is done only when: every requirement id of the slice has a test that 
 
 ## 5. What mutation testing covers, and what it leaves out
 
-PIT runs on `common`, `messaging`, `server` and `judge-app` (`./mvnw -pl common,messaging,server,judge-app org.pitest:pitest-maven:mutationCoverage`) and fails the build below 70% in any of them. In `judge-app` it mutates the judge's outbox, its delivery, the client, the heartbeat sender, the session that ties them together and the status texts, and leaves out the two JavaFX screens.
+PIT runs on `common`, `messaging`, `server`, `judge-app` and `audit-tool` (`./mvnw -pl common,messaging,server,judge-app,audit-tool org.pitest:pitest-maven:mutationCoverage`) and fails the build below 70% in any of them. In `judge-app` it mutates the judge's outbox, its delivery, the client, the heartbeat sender, the session that ties them together and the status texts, and leaves out the two JavaFX screens.
 
 Left out, on purpose:
 
