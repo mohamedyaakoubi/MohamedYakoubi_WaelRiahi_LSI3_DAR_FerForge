@@ -86,4 +86,18 @@ class JournalTest {
         var error = assertThrows(IllegalStateException.class, () -> Journal.open(file));
         assertEquals("record 1 does not follow record 0", error.getMessage());
     }
+
+    @Test
+    void aSliceOfTheRecordStopsAtItsEndWhateverTheCountAsked() throws Exception {
+        try (Journal journal = Journal.open(dir.resolve("slice.jsonl"))) {
+            for (int i = 0; i < 4; i++) {
+                journal.append("score", java.util.Map.of("n", i), 1_000L);
+            }
+            assertEquals(2, journal.from(1, 2).size());
+            assertEquals(3, journal.from(1, Integer.MAX_VALUE).size(), "start + count must not overflow");
+            assertEquals(0, journal.from(9, 5).size());
+            assertEquals(4, journal.from(-3, 10).size());
+            assertEquals(0, journal.from(0, -1).size());
+        }
+    }
 }
