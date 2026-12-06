@@ -99,12 +99,13 @@ public final class FerForgeServer implements AutoCloseable {
         SerialFilters.installJvmFilter();
         Files.createDirectories(config.dataDir());
 
-        BrokerService broker = BrokerSetup.broker("ferforge");
+        String publisherPassword = BrokerSetup.newPassword(); // only the server may publish (threat model T77)
+        BrokerService broker = BrokerSetup.broker("ferforge", publisherPassword);
         String brokerUrl = broker.addConnector(config.brokerBind()).getPublishableConnectString();
         broker.start();
         broker.waitUntilStarted();
 
-        EventPublisher publisher = new EventPublisher(brokerUrl);
+        EventPublisher publisher = new EventPublisher(brokerUrl, BrokerSetup.PUBLISHER, publisherPassword);
         Journal journal = Journal.open(config.dataDir().resolve("journal.jsonl"));
         FeedbackStore feedback = FeedbackStore.open(config.dataDir().resolve("feedback.jsonl"));
         KeyPair serverKeys = ServerKeys.loadOrCreate(config.dataDir());
