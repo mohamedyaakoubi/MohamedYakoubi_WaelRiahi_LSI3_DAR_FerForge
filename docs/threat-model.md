@@ -313,6 +313,24 @@ Read from the OWASP ASVS repository, `5.0/en` (chapters V1, V2, V3, V4, V7, V8, 
 - v5.0.0-14.2.3 (sensitive data not sent to untrusted parties): no judge id in any prompt; the model provider is Google's service in the `eu` location under the project's own account.
 - v5.0.0-16.5.2 (keep working when an outside resource fails): every helper is optional.
 
+## 4s. Threat rows and failure rows (slice S10, security pass)
+
+Slice S10 reads every earlier row again against the code, and adds the rows below for what the pass found.
+
+| Id | STRIDE | Threat | Defence | Verified by |
+|---|---|---|---|---|
+| T76 | D | An enrolled judge's app, faulty or changed, calls the score service or the AI service again and again. Each call holds the engine's lock or a worker, so honest judges wait (the rest of T13). | Each judge has an allowance of calls, counted only after the judge's signature has been checked, so a forged call never uses another judge's allowance. Score service: 30 calls at once, then one more every 2 seconds. AI service: 20 calls at once, then one more every half second (the judge app asks once a second while a check runs). A call over the allowance is answered "wait" at once, with no lookup and no write. The judge app keeps the evaluation waiting and tries again later, as after a network cut (T35). A resent evaluation that already has a receipt gets it back without using the allowance. **Accepted:** calls with a forged signature, or from no judge at all, are limited only by the cheap checks and by the private network (T13). | `CallLimitTest`, `ScoringTest`, `CommentChecksTest`, `DeliveryTest` (S10) |
+| T77 | S | A machine on the private network sends a forged ranking to the message broker. The broker keeps the last ranking for new screens (ADR 0013), so every projector and the web page would show it. | The broker asks every connection for a user. Only the server's own publisher may send on the event topics: its password is made at random at each start and stays in the server's memory. Every other connection, anonymous, may only read. The broker's own advisory topics stay open, because ActiveMQ clients need them. | `BrokerSetupTest` (S10) |
+| T78 | E | Someone calls the RMI registry to replace the score service with their own object (bind or rebind), or sends crafted objects to the registry or to the distributed garbage collector. | The JDK's registry accepts bind, rebind and unbind only from the same machine. The registry and the garbage collector each check objects against the JDK's own built-in allow-list, which refuses any class not on it. Our own allow-list (T1) covers every other stream. | `RegistryFilterTest` (S10) |
+| T79 | I | A deployment mistake publishes a private port (RMI, JMS, presence) to the internet, for example a `-p` option without the private address. | Every published port in the startup script is bound to the private-network address. The cloud firewall opens only Tailscale's UDP port (T21). | `DeploymentExposureTest` (S10) |
+| T80 | T | A third-party library with a known vulnerability runs in the server, the gateway or an app. | Every version is pinned in the build (T17). The dependency check of S10 lists each library with its version and the known advisories, with the date of the check. | Dependency check, section 4t (S10) |
+
+| Failure | Effect without a defence | Defence | Verified by |
+|---|---|---|---|
+| After a long cut, a judge's outbox holds an evaluation for every team and sends them all at once | The allowance refuses some, and they are lost as "refused" | The allowance (30) is above the largest peer review we run. A "wait" answer is not a refusal: the evaluation stays waiting and leaves at the next try, with the same id | `DeliveryTest`, `ScoringTest` |
+| The server restarts | The allowances are forgotten | They live in memory and start full again: a restart never locks a judge out | `CallLimitTest` |
+| The broker's publisher password is lost | The server can no longer send rankings | The password is made at each start, in the same process as the broker; nothing is stored, so nothing can be lost or read from a file | `BrokerSetupTest` |
+
 ## 4w. Threats and failure rows (slice S12: installers, clean-PC test, judge bots)
 
 Slice S12 hands the desktop apps to classmates as Windows app folders, tests them in Windows Sandbox, and starts judge bots in containers as extra machines. The new assets are the app folders (and their zip files), the sandbox configuration and the bots' codes file.
