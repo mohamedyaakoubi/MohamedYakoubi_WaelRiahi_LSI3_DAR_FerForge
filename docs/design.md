@@ -61,7 +61,7 @@ Every requirement has a stable id. Tests, commits, pull requests and decision re
 | Score server | cloud machine (container) | Java 25, RMI + JNDI, embedded ActiveMQ broker | Accepts signed scores, enforces deadlines, appends to the record, publishes events |
 | Anchor worker | cloud machine (container) | Java 25, Hedera SDK | Publishes the record's fingerprint to the Hedera testnet |
 | CORBA bridge | cloud machine (container) | Java 8 (built-in ORB, `idlj` stubs), TCP socket | Translates the server's requests into CORBA calls to the Python service |
-| Fairness and AI service | cloud machine (container) | Python, omniORBpy servant, statistics libraries, Gemini client | Fairness analysis, analytics, metered AI helpers |
+| Fairness service | cloud machine (container) | Python, omniORBpy servant, statistics libraries | Fairness analysis, analytics (the metered AI helpers are in the score server, ADR 0019) |
 | Web gateway | cloud machine (container) | Java 25, HTTP and WebSocket | Feeds browsers from the JMS topics; serves the audit record |
 | Judge app, organizer console, projector | laptops | Java 25, JavaFX | The people's screens |
 | Judge bots | any machine with Docker | Java 25 | Load and demonstration clients |
@@ -80,7 +80,8 @@ Every requirement has a stable id. Tests, commits, pull requests and decision re
  |      |  ^                                                      testnet  |
  |      | TCP (internal)                                                    |
  |      v                                                                   |
- | CORBA bridge --CORBA (IIOP)--> Python fairness and AI service --> Gemini |
+ | CORBA bridge --CORBA (IIOP)--> Python fairness service                  |
+ | score server --HTTPS--> Gemini (metered helpers, ADR 0019)               |
  +------------------------------------------------------------------------+
         | copy of the record (TLS)
         v
