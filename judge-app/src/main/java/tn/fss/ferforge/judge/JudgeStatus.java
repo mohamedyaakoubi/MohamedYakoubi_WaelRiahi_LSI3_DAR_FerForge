@@ -22,8 +22,8 @@ final class JudgeStatus {
     /** A short status for a chip: the words, and a tone that only adds colour. */
     record Chip(String text, Tone tone) {}
 
-    /** One evaluation line with the state it shows. */
-    record Row(String text, Tone tone) {}
+    /** One evaluation of the round: the team, its state in a word or two, the detail, and the tone of the state. */
+    record Row(String team, String state, String detail, Tone tone) {}
 
     static Chip connectionChip(boolean connected, String host) {
         return connected ? new Chip("Connected to " + host, Tone.OK) : new Chip("Not connected", Tone.IDLE);
@@ -61,12 +61,7 @@ final class JudgeStatus {
         };
     }
 
-    /** One line per evaluation of this round, oldest first. */
-    static List<String> lines(List<Outbox.Entry> entries, String roundId, Map<String, String> teamNames) {
-        return rows(entries, roundId, teamNames).stream().map(Row::text).toList();
-    }
-
-    /** The same lines, each with the tone of its state. */
+    /** One row per evaluation of this round, oldest first. */
     static List<Row> rows(List<Outbox.Entry> entries, String roundId, Map<String, String> teamNames) {
         List<Row> rows = new ArrayList<>();
         for (Outbox.Entry e : entries) {
@@ -74,13 +69,12 @@ final class JudgeStatus {
                 continue;
             }
             String team = teamNames.getOrDefault(e.teamId(), e.teamId());
-            String text = switch (e.state()) {
-                case WAITING -> team + ": waiting to be sent" + (e.tries() > 0 ? " (" + tries(e.tries()) + " so far)" : "");
-                case RECEIVED -> team + ": received, record entry #" + e.receipt().position() + ", receipt verified";
-                case REFUSED -> team + ": refused: " + e.reason();
-                case UNVERIFIED -> team + ": the server's answer could not be verified; tell the organizer";
-            };
-            rows.add(new Row(text, tone(e.state())));
+            rows.add(switch (e.state()) {
+                case WAITING -> new Row(team, "Waiting", "Not sent yet" + (e.tries() > 0 ? " (" + tries(e.tries()) + " so far)" : ""), tone(e.state()));
+                case RECEIVED -> new Row(team, "Received", "Record entry #" + e.receipt().position() + ", receipt verified", tone(e.state()));
+                case REFUSED -> new Row(team, "Refused", e.reason(), tone(e.state()));
+                case UNVERIFIED -> new Row(team, "Not verified", "The server's answer could not be verified; tell the organizer", tone(e.state()));
+            });
         }
         return rows;
     }

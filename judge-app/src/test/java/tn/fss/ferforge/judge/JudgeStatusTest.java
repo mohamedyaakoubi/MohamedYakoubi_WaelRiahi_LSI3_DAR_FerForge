@@ -22,17 +22,19 @@ class JudgeStatusTest {
             "team-d", "Team D");
 
     @Test
-    void eachEvaluationOfTheRoundHasALineThatSaysWhereItIs() {
+    void eachEvaluationOfTheRoundHasARowThatSaysWhereItIs() {
         List<Outbox.Entry> entries = List.of(entry("team-a", "R1", Outbox.State.RECEIVED, 1, ""),
                 entry("team-b", "R1", Outbox.State.WAITING, 0, ""), entry("team-c", "R1", Outbox.State.WAITING, 3, ""),
                 entry("team-d", "R1", Outbox.State.REFUSED, 1, "round closed"),
                 entry("team-a", "R0", Outbox.State.RECEIVED, 1, ""), entry("team-x", "R1", Outbox.State.UNVERIFIED, 1, "why"));
-        assertEquals(List.of("Team A: received, record entry #12, receipt verified", "Team B: waiting to be sent",
-                "Team C: waiting to be sent (3 tries so far)", "Team D: refused: round closed",
-                "team-x: the server's answer could not be verified; tell the organizer"),
-                JudgeStatus.lines(entries, "R1", NAMES));
-        assertEquals("Team B: waiting to be sent (1 try so far)",
-                JudgeStatus.lines(List.of(entry("team-b", "R1", Outbox.State.WAITING, 1, "")), "R1", NAMES).get(0));
+        assertEquals(List.of(new JudgeStatus.Row("Team A", "Received", "Record entry #12, receipt verified", Tone.OK),
+                new JudgeStatus.Row("Team B", "Waiting", "Not sent yet", Tone.INFO),
+                new JudgeStatus.Row("Team C", "Waiting", "Not sent yet (3 tries so far)", Tone.INFO),
+                new JudgeStatus.Row("Team D", "Refused", "round closed", Tone.BAD),
+                new JudgeStatus.Row("team-x", "Not verified", "The server's answer could not be verified; tell the organizer", Tone.BAD)),
+                JudgeStatus.rows(entries, "R1", NAMES));
+        assertEquals("Not sent yet (1 try so far)",
+                JudgeStatus.rows(List.of(entry("team-b", "R1", Outbox.State.WAITING, 1, "")), "R1", NAMES).get(0).detail());
     }
 
     @Test

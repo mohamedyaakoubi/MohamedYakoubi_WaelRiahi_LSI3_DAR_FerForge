@@ -1,7 +1,6 @@
 package tn.fss.ferforge.judge;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -53,6 +52,7 @@ import tn.fss.ferforge.ui.Tone;
 public final class JudgeApp extends Application {
 
     private static final int REGISTRY_PORT = 1099;
+    private static final String SENDING = "Saved on this laptop; sending it now";
 
     private final TextField host = new TextField(System.getenv().getOrDefault("FERFORGE_HOST", "localhost"));
     private final PasswordField code = new PasswordField();
@@ -269,19 +269,35 @@ public final class JudgeApp extends Application {
             return;
         }
         Map<String, String> names = round.teams().stream().collect(Collectors.toMap(TeamView::id, TeamView::name));
-        List<Label> lines = new ArrayList<>();
-        for (JudgeStatus.Row row : JudgeStatus.rows(outbox.entries(), round.roundId(), names)) {
-            Label line = new Label(row.text());
-            line.setWrapText(true);
-            line.setMinHeight(Region.USE_PREF_SIZE);
-            line.getStyleClass().addAll("evaluation-cell", row.tone().styleClass());
-            lines.add(line);
+        List<JudgeStatus.Row> rows = JudgeStatus.rows(outbox.entries(), round.roundId(), names);
+        evaluations.getChildren().setAll(rows.isEmpty() ? List.of(noEvaluations) : rows.stream().map(JudgeApp::evaluationCell).toList());
+        if (SENDING.equals(status.getText())
+                && outbox.entries().stream().noneMatch(e -> e.state() == Outbox.State.WAITING)) {
+            status.setText(""); // answered: the list says what happened
         }
-        evaluations.getChildren().setAll(lines.isEmpty() ? List.of(noEvaluations) : lines);
         TeamView selected = team.getValue();
         team.getItems().setAll(round.teams()); // redraws each team's mark
         team.setValue(selected);
         tick();
+    }
+
+    /** One evaluation: the team and its state on one line, the detail in plain dark text under them. */
+    private static VBox evaluationCell(JudgeStatus.Row row) {
+        Label name = new Label(row.team());
+        name.getStyleClass().add("evaluation-team");
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        Label state = Look.chip(row.state(), row.tone());
+        state.setMinWidth(Region.USE_PREF_SIZE);
+        HBox top = new HBox(8, name, gap, state);
+        top.setAlignment(Pos.CENTER_LEFT);
+        Label detail = new Label(row.detail());
+        detail.setWrapText(true);
+        detail.setMinHeight(Region.USE_PREF_SIZE);
+        detail.getStyleClass().add("evaluation-detail");
+        VBox cell = new VBox(4, top, detail);
+        cell.getStyleClass().add("evaluation-cell");
+        return cell;
     }
 
     private void buildForm(Grid grid) {
@@ -328,7 +344,7 @@ public final class JudgeApp extends Application {
             outbox.add(score, System.currentTimeMillis());
             s.wake();
             Platform.runLater(() -> {
-                status.setText("Saved on this laptop; sending it now");
+                status.setText(SENDING);
                 buildForm(form.grid()); // a fresh form for the next team
                 showOutbox();
             });
