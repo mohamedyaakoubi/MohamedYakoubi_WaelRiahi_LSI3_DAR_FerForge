@@ -33,6 +33,7 @@ import javafx.stage.Stage;
 import javafx.util.Duration;
 import tn.fss.ferforge.common.crypto.ClientIdentity;
 import tn.fss.ferforge.common.dto.CommandResult;
+import tn.fss.ferforge.common.rmi.RmiTimeouts;
 import tn.fss.ferforge.common.security.SerialFilters;
 import tn.fss.ferforge.messaging.EventSubscriber;
 import tn.fss.ferforge.messaging.PresenceEvent;
@@ -83,6 +84,7 @@ public final class ConsoleApp extends Application {
     @Override
     public void start(Stage stage) throws Exception {
         SerialFilters.installJvmFilter();
+        RmiTimeouts.install(); // calls end after a time limit instead of waiting on a dead connection
         Application.setUserAgentStylesheet(new PrimerLight().getUserAgentStylesheet());
         identity = ClientIdentity.loadOrCreate(Path.of(System.getProperty("user.home"), ".ferforge",
                 System.getenv().getOrDefault("FERFORGE_ORGANIZER_PROFILE", "organizer") + ".properties"));
