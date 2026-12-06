@@ -49,6 +49,16 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <!-- the grids the console offers, from the one copy in the repository -->
+                <directory>${project.basedir}/../grids</directory>
+                <targetPath>tn/fss/ferforge/console/grids</targetPath>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.openjfx</groupId>

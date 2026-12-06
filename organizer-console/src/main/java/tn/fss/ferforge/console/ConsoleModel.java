@@ -71,9 +71,74 @@ final class ConsoleModel {
         }
         long seconds = Long.parseLong(status.getOrDefault("secondsLeft", "0"));
         String state = Boolean.parseBoolean(status.getOrDefault("roundOpen", "false"))
-                ? "open, " + String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60) + " left" : "closed";
+                ? "open, " + tn.fss.ferforge.ui.Durations.left(seconds) + " left" : "closed";
         return event + ": round " + round + " " + state + "; " + status.getOrDefault("evaluations", "0") + " evaluations, "
                 + status.getOrDefault("missing", "0") + " missing";
+    }
+
+    /** The event's teams, id to name, in id order, from the server's status ("team:ID" entries). */
+    static Map<String, String> teams(Map<String, String> status) {
+        Map<String, String> teams = new java.util.TreeMap<>();
+        status.forEach((key, value) -> {
+            if (key.startsWith("team:")) {
+                teams.put(key.substring(5), value);
+            }
+        });
+        return new java.util.LinkedHashMap<>(teams);
+    }
+
+    /** The fairness answer in plain lines: what was found, each flag, and what the report is based on. */
+    static String fairnessText(CommandResult result) {
+        if (!result.ok()) {
+            return "Refused: " + result.message();
+        }
+        StringBuilder text = new StringBuilder(result.message()).append('\n');
+        numbered(result.data(), "flag-").forEach(flag -> text.append("- ").append(flag).append('\n'));
+        text.append("Based on ").append(result.data().getOrDefault("basedOnRecords", "?")).append(" record entries.");
+        return text.toString();
+    }
+
+    private static final java.util.regex.Pattern CITED = java.util.regex.Pattern.compile("\\[([^\\]]+)\\]$");
+
+    /** A drafted digest: each sentence with the comment it cites under it, so the organizer can check it. */
+    static String digestText(CommandResult result) {
+        if (!result.ok()) {
+            return "Refused: " + result.message();
+        }
+        Map<String, String> data = result.data();
+        StringBuilder text = new StringBuilder(result.message()).append('\n');
+        if (!data.getOrDefault("label", "").isEmpty()) {
+            text.append(data.get("label")).append('\n');
+        }
+        for (String sentence : numbered(data, "sentence-")) {
+            text.append("\n- ").append(sentence).append('\n');
+            java.util.regex.Matcher cited = CITED.matcher(sentence);
+            if (cited.find() && data.containsKey("comment-" + cited.group(1))) {
+                text.append("    from the comment: \"").append(data.get("comment-" + cited.group(1))).append("\"\n");
+            }
+        }
+        if (!"0".equals(data.getOrDefault("dropped", "0"))) {
+            text.append('\n').append(data.get("dropped")).append(" sentences were dropped: they cited no real comment.");
+        }
+        return text.toString().strip();
+    }
+
+    /** The plain-words summary of the fairness results, with its label. */
+    static String summaryText(CommandResult result) {
+        if (!result.ok()) {
+            return "Refused: " + result.message();
+        }
+        String label = result.data().getOrDefault("label", "");
+        return (label.isEmpty() ? "" : label + "\n\n") + result.data().getOrDefault("summary", result.message());
+    }
+
+    /** The values of "prefix1", "prefix2"... in number order. */
+    private static List<String> numbered(Map<String, String> data, String prefix) {
+        List<String> values = new ArrayList<>();
+        for (int i = 1; data.containsKey(prefix + i); i++) {
+            values.add(data.get(prefix + i));
+        }
+        return values;
     }
 
     /** The heartbeats the server refused, by reason, or empty when there were none (ASVS v5.0.0-16.3.3). */
