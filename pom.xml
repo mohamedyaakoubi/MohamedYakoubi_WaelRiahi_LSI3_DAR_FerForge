@@ -46,6 +46,8 @@
         <!-- hiero-sdk-java 2.79.0 and the gRPC version its release notes bump to (read 2026-12-06). -->
         <hedera-sdk.version>2.79.0</hedera-sdk.version>
         <grpc.version>1.84.2</grpc.version>
+        <!-- google-genai for Java, latest release on 2026-12-06 (github.com/googleapis/java-genai/releases). -->
+        <google-genai.version>2.7.0</google-genai.version>
         <pitest.version>1.30.2</pitest.version>
         <pitest-junit5.version>1.2.3</pitest-junit5.version>
 
@@ -81,6 +83,11 @@
                 <groupId>org.slf4j</groupId>
                 <artifactId>slf4j-simple</artifactId>
                 <version>${slf4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.google.genai</groupId>
+                <artifactId>google-genai</artifactId>
+                <version>${google-genai.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.hedera.hashgraph</groupId>
