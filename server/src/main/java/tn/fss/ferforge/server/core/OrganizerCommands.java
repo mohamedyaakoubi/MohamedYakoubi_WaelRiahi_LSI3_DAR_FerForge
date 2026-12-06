@@ -38,18 +38,20 @@ final class OrganizerCommands {
     private final Scoring scoring;
     private final Ranking ranking;
     private final RankingChoices choices;
+    private final Digests digests;
     private final Clock clock;
     private final RecordWriter record;
     private long lastSeq;
     private LastCommand lastCommand;
 
     OrganizerCommands(Enrollment enrollment, EventState state, Scoring scoring, Ranking ranking, RankingChoices choices,
-                      Clock clock, RecordWriter record) {
+                      Digests digests, Clock clock, RecordWriter record) {
         this.enrollment = enrollment;
         this.state = state;
         this.scoring = scoring;
         this.ranking = ranking;
         this.choices = choices;
+        this.digests = digests;
         this.clock = clock;
         this.record = record;
     }
@@ -102,6 +104,8 @@ final class OrganizerCommands {
                 case "plan" -> plan(args);
                 case "fairness" -> fairness(args);
                 case "choose-ranking" -> chooseRanking(args, command.seq());
+                case "digest" -> digest(args);
+                case "approve-digest" -> approveDigest(args, command.seq());
                 default -> CommandResult.refused("unknown command");
             };
         } catch (Refusal | IllegalArgumentException e) {
@@ -249,6 +253,24 @@ final class OrganizerCommands {
         String chosen = text(args.get("ranking"), "ranking", 20);
         choices.choose(roundId, chosen, hash, text(args.get("reason"), "reason", 200), seq);
         return CommandResult.done("the " + chosen + " ranking counts for round " + roundId, Map.of());
+    }
+
+    /** Checks a digest request; the AI drafts it outside the engine's lock (design F14 b). */
+    private CommandResult digest(Map<String, Object> args) {
+        String roundId = id(args.get("roundId"), "round id");
+        String teamId = id(args.get("teamId"), "team id");
+        digests.checkDraftable(roundId, teamId);
+        return CommandResult.done("digest of team " + teamId + " in round " + roundId, Map.of("roundId", roundId, "teamId", teamId));
+    }
+
+    private CommandResult approveDigest(Map<String, Object> args, long seq) {
+        String roundId = id(args.get("roundId"), "round id");
+        String teamId = id(args.get("teamId"), "team id");
+        if (!(args.get("digestHash") instanceof String hash) || !FINGERPRINT.matcher(hash).matches()) {
+            throw new Refusal("give the digest's fingerprint (64 letters and digits)");
+        }
+        digests.approve(roundId, teamId, hash, seq);
+        return CommandResult.done("the digest of team " + teamId + " in round " + roundId + " is approved", Map.of());
     }
 
     /** The round's teams: all of the event's, or the ones listed, each known and once. */

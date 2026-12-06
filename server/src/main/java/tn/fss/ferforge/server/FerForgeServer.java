@@ -27,12 +27,14 @@ import tn.fss.ferforge.messaging.Topics;
 import tn.fss.ferforge.server.ai.AiHelpers;
 import tn.fss.ferforge.server.ai.AiSettings;
 import tn.fss.ferforge.server.ai.CommentChecks;
+import tn.fss.ferforge.server.ai.DigestService;
 import tn.fss.ferforge.server.ai.GeminiModelClient;
 import tn.fss.ferforge.server.ai.Ledger;
 import tn.fss.ferforge.server.ai.MeteredModel;
 import tn.fss.ferforge.server.anchor.AnchorWorker;
 import tn.fss.ferforge.server.anchor.HederaAnchorSender;
 import tn.fss.ferforge.server.core.Clock;
+import tn.fss.ferforge.server.core.DigestBook;
 import tn.fss.ferforge.server.core.Engine;
 import tn.fss.ferforge.server.core.FeedbackStore;
 import tn.fss.ferforge.server.core.Journal;
@@ -60,6 +62,7 @@ public final class FerForgeServer implements AutoCloseable {
     private final EventPublisher publisher;
     private final Journal journal;
     private final FeedbackStore feedback;
+    private final DigestBook digestBook;
     private final Registry registry;
     private final ScoreServiceImpl scoreService;
     private final OrganizerServiceImpl organizerService;
@@ -71,13 +74,14 @@ public final class FerForgeServer implements AutoCloseable {
     private final String brokerUrl;
     private final int registryPort;
 
-    private FerForgeServer(BrokerService broker, EventPublisher publisher, Journal journal, FeedbackStore feedback,
+    private FerForgeServer(BrokerService broker, EventPublisher publisher, Journal journal, FeedbackStore feedback, DigestBook digestBook,
                            Registry registry, ScoreServiceImpl scoreService, OrganizerServiceImpl organizerService,
                            AiServiceImpl aiService, ExecutorService aiWorkers, PresenceService presence, OffsiteCopy offsite, AnchorWorker anchors, String brokerUrl, int registryPort) {
         this.broker = broker;
         this.publisher = publisher;
         this.journal = journal;
         this.feedback = feedback;
+        this.digestBook = digestBook;
         this.registry = registry;
         this.scoreService = scoreService;
         this.organizerService = organizerService;
@@ -103,7 +107,9 @@ public final class FerForgeServer implements AutoCloseable {
         Journal journal = Journal.open(config.dataDir().resolve("journal.jsonl"));
         FeedbackStore feedback = FeedbackStore.open(config.dataDir().resolve("feedback.jsonl"));
         KeyPair serverKeys = ServerKeys.loadOrCreate(config.dataDir());
-        Engine engine = new Engine(journal, feedback, clock, serverKeys, config.organizerCodeHash(), event -> {
+        // approved feedback digests, kept apart from the record like the comments (design F14 b)
+        DigestBook digestBook = DigestBook.open(config.dataDir().resolve("digests.jsonl"));
+        Engine engine = new Engine(journal, feedback, digestBook, clock, serverKeys, config.organizerCodeHash(), event -> {
             try {
                 publisher.publish(Topics.RANKING, event.toJson());
             } catch (Exception e) {
@@ -125,9 +131,10 @@ public final class FerForgeServer implements AutoCloseable {
         AnchorWorker anchors = config.anchor().map(a -> AnchorWorker.start(journal, a.event(),
                 HederaAnchorSender.testnet(a.operatorId(), a.operatorKey(), a.topic(), a.submitKey()))).orElse(null);
         ScoreServiceImpl scoreService = new ScoreServiceImpl(config.objectPort(), engine);
-        OrganizerServiceImpl organizerService = new OrganizerServiceImpl(config.objectPort(), engine,
-                config.bridge().map(b -> FairnessService.through(b, journal, engine)).orElseGet(FairnessService::off));
         AiHelpers helpers = config.ai().isEmpty() ? null : aiHelpers(config.ai().get(), config.dataDir());
+        OrganizerServiceImpl organizerService = new OrganizerServiceImpl(config.objectPort(), engine,
+                config.bridge().map(b -> FairnessService.through(b, journal, engine)).orElseGet(FairnessService::off),
+                helpers == null ? DigestService.off() : DigestService.through(helpers, engine));
         // a few checks at a time and a short queue: beyond it the helper says it is busy (threat model T70)
         ExecutorService aiWorkers = new ThreadPoolExecutor(8, 8, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32),
                 Thread.ofPlatform().name("ai-", 0).daemon().factory());
@@ -150,7 +157,7 @@ public final class FerForgeServer implements AutoCloseable {
                 config.bridge().map(b -> "on (bridge " + b.getHostString() + ":" + b.getPort() + ")").orElse("off"),
                 config.ai().map(a -> "on (cap $" + a.caps().totalUsd() + ")").orElse("off"),
                 Fingerprints.sha256Hex(serverKeys.getPublic().getEncoded()).substring(0, 16));
-        return new FerForgeServer(broker, publisher, journal, feedback, registry, scoreService, organizerService,
+        return new FerForgeServer(broker, publisher, journal, feedback, digestBook, registry, scoreService, organizerService,
                 aiService, aiWorkers, presence, offsite, anchors, brokerUrl, registryPort);
     }
 
@@ -197,6 +204,7 @@ public final class FerForgeServer implements AutoCloseable {
         publisher.close();
         journal.close();
         feedback.close();
+        digestBook.close();
         broker.stop();
         broker.waitUntilStopped();
     }
