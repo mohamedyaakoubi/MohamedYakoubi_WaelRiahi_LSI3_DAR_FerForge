@@ -31,6 +31,7 @@ import tn.fss.ferforge.server.ai.DigestService;
 import tn.fss.ferforge.server.ai.GeminiModelClient;
 import tn.fss.ferforge.server.ai.Ledger;
 import tn.fss.ferforge.server.ai.MeteredModel;
+import tn.fss.ferforge.server.ai.SummaryService;
 import tn.fss.ferforge.server.anchor.AnchorWorker;
 import tn.fss.ferforge.server.anchor.HederaAnchorSender;
 import tn.fss.ferforge.server.core.Clock;
@@ -132,9 +133,10 @@ public final class FerForgeServer implements AutoCloseable {
                 HederaAnchorSender.testnet(a.operatorId(), a.operatorKey(), a.topic(), a.submitKey()))).orElse(null);
         ScoreServiceImpl scoreService = new ScoreServiceImpl(config.objectPort(), engine);
         AiHelpers helpers = config.ai().isEmpty() ? null : aiHelpers(config.ai().get(), config.dataDir());
-        OrganizerServiceImpl organizerService = new OrganizerServiceImpl(config.objectPort(), engine,
-                config.bridge().map(b -> FairnessService.through(b, journal, engine)).orElseGet(FairnessService::off),
-                helpers == null ? DigestService.off() : DigestService.through(helpers, engine));
+        FairnessService fairness = config.bridge().map(b -> FairnessService.through(b, journal, engine)).orElseGet(FairnessService::off);
+        OrganizerServiceImpl organizerService = new OrganizerServiceImpl(config.objectPort(), engine, fairness,
+                helpers == null ? DigestService.off() : DigestService.through(helpers, engine),
+                helpers == null ? SummaryService.off() : SummaryService.through(helpers, fairness::lastReport));
         // a few checks at a time and a short queue: beyond it the helper says it is busy (threat model T70)
         ExecutorService aiWorkers = new ThreadPoolExecutor(8, 8, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32),
                 Thread.ofPlatform().name("ai-", 0).daemon().factory());
