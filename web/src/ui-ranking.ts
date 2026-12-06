@@ -21,7 +21,7 @@ export function mountRanking(round: RoundStore, onNewRanking: (r: Ranking) => vo
   const statusLine = h("p", { class: "live-status", role: "status" });
   const ageLine = h("p", { class: "muted small" });
   const roundLine = h("p", { class: "round-line" });
-  const tableBox = h("div", { class: "table-responsive" });
+  const tableBox = h("div", { class: "table-responsive", tabindex: "0", role: "region", "aria-label": "Ranking, scrolls sideways on narrow screens" });
   const live = hint(
     "live",
     "Live means this page is connected and shows each new score within a second or two. If the connection breaks, the page says so and keeps the last ranking it has.",
@@ -102,7 +102,7 @@ export function mountRanking(round: RoundStore, onNewRanking: (r: Ranking) => vo
         h("th", { scope: "row", class: "team-name" }, row.name),
         h(
           "td",
-          { class: "num" },
+          { class: "num nowrap" },
           row.count > 0 ? formatAverage(row.averageTenths, ranking!.maxTenths) : "No score yet",
         ),
         h("td", { class: "num" }, String(row.count)),

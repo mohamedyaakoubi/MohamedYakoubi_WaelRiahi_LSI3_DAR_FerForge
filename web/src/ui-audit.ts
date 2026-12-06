@@ -29,7 +29,7 @@ export function mountAudit(): AuditView {
     "A fingerprint is a SHA-256 hash: 64 characters worked out from the content of an entry. The same content always gives the same fingerprint, and any change gives a different one. The latest one is also published on the Hedera testnet, a public ledger that the organizers cannot edit.",
   );
   const pager = h("div", { class: "pager" });
-  const tableBox = h("div", { class: "table-responsive" });
+  const tableBox = h("div", { class: "table-responsive", tabindex: "0", role: "region", "aria-label": "Public record, scrolls sideways on narrow screens" });
   const pageNote = h("p", { class: "muted small" });
 
   setChildren(

@@ -602,7 +602,7 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
         h("h3", { class: "eval-title" }, `Evaluation ${i + 1}, round ${ev.roundId}`),
         h(
           "div",
-          { class: "table-responsive" },
+          { class: "table-responsive", tabindex: "0", role: "region", "aria-label": `Evaluation ${i + 1}, scrolls sideways on narrow screens` },
           h(
             "table",
             { class: "table ff-table" },
