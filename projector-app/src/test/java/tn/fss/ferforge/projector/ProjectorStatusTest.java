@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.time.LocalTime;
 import org.junit.jupiter.api.Test;
+import tn.fss.ferforge.ui.Tone;
 
 /** F19 and threat model T37: the room always knows whether the ranking on the screen is live. */
 class ProjectorStatusTest {
@@ -28,5 +29,11 @@ class ProjectorStatusTest {
                 ProjectorStatus.footer(false, 17, ARRIVED, BROKE));
         assertEquals("Connecting to the server; showing update #17 at 14:02:31",
                 ProjectorStatus.footer(false, 17, ARRIVED, null));
+    }
+
+    @Test
+    void onlyALiveScreenIsGreen() {
+        assertEquals(Tone.OK, ProjectorStatus.tone(true));
+        assertEquals(Tone.WARN, ProjectorStatus.tone(false));
     }
 }

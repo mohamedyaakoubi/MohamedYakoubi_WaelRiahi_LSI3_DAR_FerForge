@@ -280,7 +280,7 @@
 
 /* The projector: large type for a room, light theme only. */
 .projector-title {
-    -fx-font-size: 40px;
+    -fx-font-size: 44px;
     -fx-font-weight: bold;
     -fx-text-fill: -color-fg-default;
 }
@@ -295,8 +295,19 @@
     -fx-fixed-cell-size: 64;
 }
 
+.projector-table .column-header,
 .projector-table .column-header .label {
-    -fx-font-size: 20px;
+    -fx-font-size: 22px;
+}
+
+.projector-table .table-column.num .label {
+    -fx-alignment: center-right;
+}
+
+/* More than ten teams: smaller rows so the whole ranking still fits the screen. */
+.projector-table.dense {
+    -fx-font-size: 24px;
+    -fx-fixed-cell-size: 46;
 }
 
 .projector-table .table-cell {
@@ -304,17 +315,26 @@
     -fx-alignment: center-left;
 }
 
-.projector-rank {
+.projector-table .table-column.projector-rank {
     -fx-font-weight: bold;
-    -fx-text-fill: -color-fg-default;
+    -fx-alignment: center-left;
 }
 
-.projector-foot {
+.projector-table .table-column.num {
+    -fx-alignment: center-right;
+}
+
+.projector-note {
     -fx-font-size: 20px;
     -fx-text-fill: -color-fg-muted;
 }
 
+.projector-foot {
+    -fx-font-size: 24px;
+    -fx-text-fill: -color-fg-muted;
+}
+
 .projector-foot.chip {
-    -fx-font-size: 20px;
+    -fx-font-size: 24px;
     -fx-padding: 6 16;
 }
