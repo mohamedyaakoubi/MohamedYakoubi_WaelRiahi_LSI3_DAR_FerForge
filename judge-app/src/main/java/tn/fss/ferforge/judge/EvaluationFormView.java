@@ -1,11 +1,17 @@
 package tn.fss.ferforge.judge;
 
+import java.util.function.Consumer;
+import javafx.beans.binding.Bindings;
+import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.scene.Node;
+import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.Spinner;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
@@ -22,12 +28,20 @@ import tn.fss.ferforge.common.dto.Grid;
 final class EvaluationFormView {
 
     private final EvaluationForm form;
+    /** Asks for advice on one criterion's comment; the answer comes back on the screen thread. */
+    @FunctionalInterface
+    interface Adviser {
+        void ask(String criterionId, int markTenths, String comment, Consumer<String> show);
+    }
+
     private final Runnable onChange;
+    private final Adviser adviser;
     private final VBox root = new VBox(14);
 
-    EvaluationFormView(EvaluationForm form, Runnable onChange) {
+    EvaluationFormView(EvaluationForm form, Runnable onChange, Adviser adviser) {
         this.form = form;
         this.onChange = onChange;
+        this.adviser = adviser;
         Grid grid = form.grid();
         grid.criteria().forEach(this::addCriterion);
         if (!grid.bonusItems().isEmpty()) {
@@ -60,12 +74,38 @@ final class EvaluationFormView {
             refresh.run();
         });
         comment.textProperty().addListener((obs, old, text) -> form.comment(c.id(), text));
+        Label advice = new Label();
+        advice.setWrapText(true);
+        advice.managedProperty().bind(advice.textProperty().isNotEmpty());
+        Button check = new Button("Check comment");
+        check.setTooltip(new Tooltip("Asks an AI whether the comment fits the mark. Advice only: you decide, and you can send without it."));
+        BooleanProperty asking = new SimpleBooleanProperty();
+        check.disableProperty().bind(asking.or(Bindings.createBooleanBinding(() -> comment.getText().isBlank(), comment.textProperty())));
+        check.setOnAction(e -> {
+            int askedMark = form.mark(c.id());
+            String askedComment = comment.getText();
+            asking.set(true);
+            advice.setText("Checking. You can go on and send without waiting.");
+            adviser.ask(c.id(), askedMark, askedComment, text -> {
+                asking.set(false);
+                boolean same = askedMark == form.mark(c.id()) && askedComment.equals(comment.getText());
+                advice.setText(same ? text : ""); // advice on an older mark or comment would mislead
+            });
+        });
+        mark.valueProperty().addListener((obs, old, value) -> clearUnless(asking, advice));
+        comment.textProperty().addListener((obs, old, text) -> clearUnless(asking, advice));
         HBox.setHgrow(comment, Priority.ALWAYS);
         refresh.run();
         Label title = new Label(c.label());
         title.setWrapText(true);
         title.setStyle("-fx-font-weight: bold;");
-        root.getChildren().add(new VBox(4, title, original(c.labelFr()), new HBox(8, mark, comment), hint));
+        root.getChildren().add(new VBox(4, title, original(c.labelFr()), new HBox(8, mark, comment, check), hint, advice));
+    }
+
+    private static void clearUnless(BooleanProperty asking, Label advice) {
+        if (!asking.get()) {
+            advice.setText("");
+        }
     }
 
     private void addBonus(BonusItem b) {

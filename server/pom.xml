@@ -34,6 +34,11 @@
             <artifactId>slf4j-simple</artifactId>
         </dependency>
         <dependency>
+            <!-- The AI helpers, behind the meter (slice S8). -->
+            <groupId>com.google.genai</groupId>
+            <artifactId>google-genai</artifactId>
+        </dependency>
+        <dependency>
             <!-- Anchors on the Hedera testnet (slice S6). -->
             <groupId>com.hedera.hashgraph</groupId>
             <artifactId>sdk</artifactId>

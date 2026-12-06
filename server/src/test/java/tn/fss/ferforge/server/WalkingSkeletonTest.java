@@ -18,14 +18,17 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tn.fss.ferforge.common.crypto.Ed25519Keys;
+import tn.fss.ferforge.common.dto.CheckAnswer;
 import tn.fss.ferforge.common.dto.CommandResult;
 import tn.fss.ferforge.common.dto.Criterion;
 import tn.fss.ferforge.common.dto.Feedback;
 import tn.fss.ferforge.common.dto.Receipt;
 import tn.fss.ferforge.common.dto.RoundView;
 import tn.fss.ferforge.common.json.CanonicalJson;
+import tn.fss.ferforge.common.rmi.AiService;
 import tn.fss.ferforge.common.rmi.OrganizerService;
 import tn.fss.ferforge.common.rmi.ScoreService;
+import tn.fss.ferforge.common.score.CheckPayload;
 import tn.fss.ferforge.common.score.CommandPayload;
 import tn.fss.ferforge.common.score.ScorePayload;
 import tn.fss.ferforge.common.security.SerialFilters;
@@ -64,7 +67,7 @@ class WalkingSkeletonTest {
     void anOrganizerOpensARoundAndAPeerReviewReachesTheRanking() throws Exception {
         int registryPort = freePort();
         var config = new ServerConfig(dir, registryPort, 0, "tcp://127.0.0.1:0", "127.0.0.1:0", Codes.hash(ORGANIZER_CODE),
-                java.util.Optional.empty(), java.util.Optional.empty());
+                java.util.Optional.empty(), java.util.Optional.empty(), java.util.Optional.empty());
         try (FerForgeServer server = FerForgeServer.start(config, Clock.SYSTEM)) {
             BlockingQueue<RankingEvent> events = new LinkedBlockingQueue<>();
             try (var subscriber = new EventSubscriber(server.brokerUrl(), Topics.RANKING,
@@ -72,6 +75,7 @@ class WalkingSkeletonTest {
                 var context = FerForgeServer.jndi(registryPort);
                 OrganizerService organizerService = (OrganizerService) context.lookup(OrganizerService.JNDI_NAME);
                 ScoreService scoreService = (ScoreService) context.lookup(ScoreService.JNDI_NAME);
+                AiService aiService = (AiService) context.lookup(AiService.JNDI_NAME);
                 context.close();
 
                 KeyPair organizer = Ed25519Keys.generate();
@@ -92,6 +96,9 @@ class WalkingSkeletonTest {
                 RoundView round = scoreService.currentRound();
                 assertTrue(round.open());
                 assertEquals("dar-2026-peer-review", round.grid().id());
+                assertEquals(CheckAnswer.off("the AI helper is not set up on this server"),
+                        aiService.checkComment(CheckPayload.sign(reviewer.getPrivate(), "rev-1", "a",
+                                round.grid().criteria().get(0).id(), 0, "Weak.", round.nonce())), "the AI is optional: all below works without it");
 
                 Map<String, Integer> marks = new HashMap<>();
                 int total = 0;
