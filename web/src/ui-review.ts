@@ -575,7 +575,7 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
   }
 
   function renderFeedbackResult(fb: TeamFeedback, grid: Grid | null): void {
-    if (fb.evaluations.length === 0) {
+    if (fb.evaluations.length === 0 && fb.digests.length === 0) {
       setChildren(
         feedbackResult,
         h("p", { class: "empty" }, "No comments to show. They appear when a round is closed and a team has been evaluated."),
@@ -641,7 +641,20 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
             ),
       );
     });
-    setChildren(feedbackResult, ...blocks);
+    const digests = fb.digests.map((d) =>
+      h(
+        "section",
+        { class: "feedback-eval" },
+        h("h3", { class: "eval-title" }, `Summary of your comments, round ${d.roundId}`),
+        h(
+          "p",
+          { class: "text-secondary" },
+          "Drafted with AI from the comments below, then checked and approved by the organizer. Each sentence comes from a real comment.",
+        ),
+        h("ul", {}, ...d.sentences.map((s) => h("li", { class: "pre-text" }, s))),
+      ),
+    );
+    setChildren(feedbackResult, ...digests, ...blocks);
   }
 
   // ------------------------------------------------------------ start

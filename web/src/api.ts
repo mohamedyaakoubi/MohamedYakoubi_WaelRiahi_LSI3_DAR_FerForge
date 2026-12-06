@@ -349,7 +349,9 @@ export type FeedbackEvaluation = {
   improve: string;
   bonus: Map<string, string>;
 };
-export type TeamFeedback = { teamId: string; evaluations: FeedbackEvaluation[] };
+/** A summary of the team's comments in one round, drafted with AI and approved by the organizer. */
+export type TeamDigest = { roundId: string; sentences: string[] };
+export type TeamFeedback = { teamId: string; evaluations: FeedbackEvaluation[]; digests: TeamDigest[] };
 
 export async function postFeedback(
   judgeId: string,
@@ -357,6 +359,11 @@ export async function postFeedback(
   signature: string,
 ): Promise<TeamFeedback> {
   const v = await request("POST", "/api/feedback", { judgeId, challenge, signature });
+  return parseTeamFeedback(v);
+}
+
+/** Reads the gateway's answer; anything of the wrong shape is left out, never shown half read. */
+export function parseTeamFeedback(v: unknown): TeamFeedback {
   if (!isRecord(v)) throw new ApiError("The feedback answer is not readable.", 200);
   const evaluations: FeedbackEvaluation[] = [];
   for (const e of list(v["evaluations"])) {
@@ -370,5 +377,11 @@ export async function postFeedback(
       bonus: stringMap(e["bonus"]),
     });
   }
-  return { teamId: str(v["teamId"]), evaluations };
+  const digests: TeamDigest[] = [];
+  for (const d of list(v["digests"])) {
+    if (!isRecord(d)) continue;
+    const sentences = list(d["sentences"]).filter((s): s is string => typeof s === "string" && s.trim() !== "");
+    if (sentences.length > 0) digests.push({ roundId: str(d["roundId"]), sentences });
+  }
+  return { teamId: str(v["teamId"]), evaluations, digests };
 }
