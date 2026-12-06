@@ -49,6 +49,8 @@ This builds the nine modules and runs every test, including one test that starts
 | `server` | The score server: enrollment, organizer commands, rounds, scoring and peer-review rules, the hash-chained record, RMI and JNDI, the embedded broker, presence over UDP |
 | `organizer-app` | The organizer's command-line tool: event, codes, rounds, status, progress |
 | `organizer-console` | The organizer's window (JavaFX): who is here, what each judge still owes, the round's controls |
+| `corba-bridge` (own build, Java 8) | Turns the server's requests (JSON lines over TCP) into CORBA calls |
+| `fairness` (Python) | The fairness analysis, served over CORBA; the contract is `idl/FerForge.idl` |
 | `audit-tool` | Checks a copy of the record anyone may hold: the chain, the judges' and the organizer's signatures, the comments |
 | `judge-app` | The judge's window (JavaFX), built from the round's grid; its outbox and its heartbeats |
 | `projector-app` | The room's live ranking (JavaFX) |
@@ -126,13 +128,38 @@ Open `http://localhost:8080`. The ranking follows the round live; **Audit status
 | `issue-codes CSV [--hours N] JUDGE[:OWN-TEAM]...` | One-time codes, written to the CSV file; valid 24 hours unless `--hours` says otherwise |
 | `revoke-code JUDGE` | Cancels an unused code |
 | `set-on-time TEAM true\|false` | Whether a team submitted on time (the grid's deadline point) |
-| `open-round ROUND SECONDS [TEAM...]` | Opens a round for all teams or the ones listed; one round at a time |
+| `open-round ROUND SECONDS [--reviewers K] [TEAM...]` | Opens a round for all teams or the ones listed; one round at a time. With `--reviewers K`, plans K reviewers per team and refuses any other evaluation |
 | `extend-round ROUND SECONDS REASON...` | Gives a round more time; the reason is written to the record |
 | `close-round ROUND` | Closes a round before its time is up |
+| `plan K [TEAM...]` | Shows who would review whom with K reviewers per team; writes nothing |
+| `fairness ROUND REPORT.json` | Runs the fairness analysis: shows its flags, writes the full report to the file; changes nothing |
+| `choose-ranking ROUND raw\|adjusted FINGERPRINT REASON...` | After the close, records which ranking counts, citing the report's fingerprint; once per round |
 | `status` | Event, codes, judges, round, time left, evaluations done and missing |
 | `progress` | For each judge, the evaluations done out of those owed in the current round (a reviewer's own team is not owed) |
 
 Every command is signed with the organizer's key (kept in `~/.ferforge/organizer.properties`) and numbered; the server accepts a number only once.
+
+### The fairness service and the CORBA bridge
+
+The analysis runs in two more programs: a Python service (omniORBpy) and a small Java 8 program that calls it through CORBA. They are optional: without them only the `fairness` command is off. You need Docker only:
+
+```
+docker build -f deploy/fairness.Dockerfile -t ferforge-fairness .
+docker run --rm -v "$PWD:/w" -v ferforge-m2:/root/.m2 -w /w/corba-bridge maven:3.9-eclipse-temurin-8 mvn -B -ntp package
+docker build -f deploy/bridge.Dockerfile -t ferforge-bridge .
+docker network create ferforge-analysis
+docker run -d --name fairness --network ferforge-analysis ferforge-fairness
+docker run -d --name bridge --network ferforge-analysis -p 127.0.0.1:7070:7070 ferforge-bridge
+```
+
+Then start the score server with `FERFORGE_BRIDGE=localhost:7070`. The first image takes several minutes: it builds omniORB from source.
+
+Tests: `sh corba-bridge/integration-test.sh` builds everything and runs the whole chain, from a signed command to Python and back. The Python tests alone:
+
+```
+docker build -f deploy/fairness.Dockerfile --target test -t ferforge-fairness-test .
+docker run --rm ferforge-fairness-test python -m pytest -q fairness/tests
+```
 
 ### Audit the record
 
@@ -171,6 +198,7 @@ It checks the whole chain and every comment before writing anything, never write
 | `FERFORGE_HEDERA_OPERATOR_ID`, `FERFORGE_HEDERA_OPERATOR_KEY`, `FERFORGE_HEDERA_TOPIC`, `FERFORGE_HEDERA_SUBMIT_KEY` | none (anchors off) | The Hedera testnet account that pays, its key (DER), the anchor topic and its submit key (DER); all four or none; the keys are secrets, never logged. Create the topic once with `tn.fss.ferforge.server.anchor.AnchorTopicCli` |
 | `FERFORGE_AI_PROJECT` | none (AI helpers off) | The Google Cloud project that pays for the AI helpers; the server signs in with the machine's own service account, so there is no key to store |
 | `FERFORGE_AI_TOTAL_USD`, `FERFORGE_AI_DAY_USD`, `FERFORGE_AI_JUDGE_USD`, `FERFORGE_AI_ORGANIZER_USD` | 30, 5, 0.75, 3 | Spending caps in dollars: for all calls, for one day (UTC), for each judge, for the organizer. A call whose worst case would pass a cap is not made |
+| `FERFORGE_BRIDGE` | none (fairness analysis off) | The CORBA bridge, `host:port` |
 | `FERFORGE_RMI_HOSTNAME` | chosen by Java | The address written into RMI stubs, which clients call back; on the cloud machine, its private-network address |
 
 ## Deployment

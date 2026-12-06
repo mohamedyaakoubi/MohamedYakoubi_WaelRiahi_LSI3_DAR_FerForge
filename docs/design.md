@@ -135,11 +135,11 @@ The desktop side exists because the course's technologies (RMI, JMS, CORBA, sock
 
 ## 6. Interfaces (first version, completed slice by slice)
 
-- RMI: `ScoreService` (enroll, current round, submit a signed evaluation) and `OrganizerService` (bind the organizer's key once, then signed commands: create-event, issue-codes, revoke-code, set-on-time, open-round, extend-round, close-round, status, progress), exported on fixed ports with TLS socket factories and registered under JNDI names.
+- RMI: `ScoreService` (enroll, current round, submit a signed evaluation) and `OrganizerService` (bind the organizer's key once, then signed commands: create-event, issue-codes, revoke-code, set-on-time, open-round, extend-round, close-round, status, progress, plan, fairness, choose-ranking), exported on fixed ports with TLS socket factories and registered under JNDI names.
 - JMS topics: ranking (the broker keeps its last message, so a screen that starts or reconnects catches up at once: ADR 0013), presence (who is online and the refused heartbeats, every 2 seconds; also kept by the broker), rounds, audit head; JSON text messages only.
 - UDP heartbeat (slice S4): judge id, sequence number and an Ed25519 signature made with the judge's enrollment key, at most 512 bytes, to port 9876 on the private network, every 2 seconds. It carries no time from the laptop: the server dates it with its own monotonic clock, and the sequence number only has to grow (ADR 0015, which replaces the HMAC of the first version).
-- TCP bridge protocol: one JSON request and one JSON answer per line.
-- CORBA IDL: module `FerForge` with the analysis interface.
+- TCP bridge protocol: one JSON request and one JSON answer per line, at most 4 MiB each: `{"op":"ping"}` or `{"op":"analyse","request":{...}}`, answered by `{"ok":true,...}` or `{"ok":false,"error":"..."}` (section 13).
+- CORBA IDL: module `FerForge` with the analysis interface `FairnessService`, in `idl/FerForge.idl`, the only copy of the contract (ADR 0017).
 - HTTP: ranking, audit record pages, a WebSocket for live events.
 
 ## 7. Cost
@@ -208,6 +208,7 @@ What each kind of data is, where it lives and how it is protected (ASVS v5.0.0-1
 - **The machine's disk is lost.** The restore rebuilds the record and the comments from Neon, checked, into a new folder; the receipt key comes from the organizer's laptop through the machine's settings, so the judges' apps accept the rebuilt server (S5).
 - **A judge's laptop sleeps, or its heartbeats are lost.** UDP promises no delivery, so one lost heartbeat changes nothing: a judge shows "away" only after 6 seconds without one (three missed), with the seconds since the last one (S4).
 - **The organizer's console loses the broker.** It reconnects like the screens, says so in its footer, and catches up from the broker's last presence picture and ranking (S4).
+- **The fairness service or the bridge is down or slow.** Only the organizer's `fairness` command fails, with a plain reason; judges, rankings and the record do not use this path (S7).
 
 ## 13. Web gateway and public page (slice S9)
 
@@ -237,3 +238,39 @@ The gateway is the only part meant to face the internet. It holds no secret and 
 - **Limits** (threat model T64, T65, T69). Per address: 150 live connections, 3,000 reads, 120 actions and 5 wrong codes a minute. They leave room for a whole class behind the faculty's one address (N2). In all: 500 live connections, 8 wrong codes a minute, 8 calls to the server at once, each at most 5 seconds. A request holds at most 64 KiB.
 - **The page** is plain HTML and TypeScript with the Tabler styles and the IBM Plex Sans font, all served from its own address: it loads nothing from anyone else. It is built into static files.
 - **HTTPS** ends at a proxy in front of the gateway. The gateway reads the visitor's address from that proxy only.
+
+## 14. Who reviews whom, and the fairness analysis (F9, F12, F13)
+
+### 14.1 The plan of a round
+
+The organizer may open a round with k reviewers per team. The server then plans who reviews whom, from the judges enrolled at that moment: each team gets exactly k reviewers, nobody gets their own team, and the work is spread evenly. Judges and teams must form one connected group, which means that any two judges are linked through teams they share. Without that link nobody can tell a harsh judge from a weak team (ADR 0009), so a plan that cannot be connected is refused and the round stays closed. The plan is part of the round's record. In a round without a plan every judge owes every team but their own, and the answer to `open-round` says whether that design is connected.
+
+### 14.2 The path of an analysis
+
+1. The organizer sends a signed `fairness` command over RMI; the engine checks the signature and the round.
+2. Outside the engine's lock, the server builds the request from its record and sends it to the bridge over TCP.
+3. The bridge (Java 8) turns it into the IDL structures and calls the Python service through CORBA.
+4. The report comes back the same way. The server returns it with its SHA-256 fingerprint.
+
+The request is made from the record alone, the random seed included (the first bits of the fingerprint of the round's last score). So the same record and the same software version give the same report.
+
+### 14.3 What the report says
+
+| Part | How it is computed |
+|---|---|
+| Raw ranking | The average total per team, as published |
+| Adjusted ranking | Each total is modelled as team quality plus judge leniency plus noise, fitted on all totals by least squares; only for a connected design |
+| Rank ranges and ties | 500 times, each team's evaluations are drawn again with replacement (bootstrap) and the ranking recomputed; the range covers 95% of the ranks; neighbours whose ranges overlap are shown as ties |
+| Influence of a judge | The ranking is recomputed without each judge in turn |
+| Agreement | Krippendorff's alpha per criterion: 1 is perfect agreement, 0 is chance. Below 0.667 is flagged as low, below 0.800 as tentative, the limits commonly used in social science |
+| Analytics | Spread of marks per criterion, leniency with its 95% range, missing evaluations, time between one judge's evaluations (server clock; a judge's first one has no start time and is left out), share of resamples where a team keeps its rank |
+
+The flags are: `design-not-connected`, `winner-uncertain`, `rankings-differ`, `judge-decides-winner`, `judge-out-of-line`, `low-agreement`, `tentative-agreement`, `few-evaluations`, `no-evaluations`, `missing-evaluations`. A flag is a reason to look, never a verdict. Rank ranges from few evaluations per team are rough: with 3 reviewers there is little to draw from.
+
+### 14.4 The choice
+
+Nothing above changes a score or a ranking. After the round closed, the organizer sends `choose-ranking` with raw or adjusted, the report's fingerprint and a reason. The server accepts it once per round, only for its own last analysis of the final scores, and writes it to the record. The audit checks that the organizer signed exactly that choice.
+
+### 14.5 Limits
+
+One analysis at a time; at most 200 teams, 300 judges, 20,000 evaluations, 64 criteria and 1,000 resamples. The 4 MiB line is reached first when every evaluation has many marks: with 8 criteria, at several thousand evaluations. The bridge accepts 4 connections, closes one that is idle for 30 s and stops waiting for Python after 60 s; the server connects within 5 s and waits 90 s for the whole answer.
