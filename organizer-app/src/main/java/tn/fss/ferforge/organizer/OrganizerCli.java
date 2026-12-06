@@ -10,6 +10,7 @@ import java.util.Map;
 import tn.fss.ferforge.common.crypto.ClientIdentity;
 import tn.fss.ferforge.common.dto.CommandResult;
 import tn.fss.ferforge.common.dto.EnrollResult;
+import tn.fss.ferforge.common.rmi.RmiTimeouts;
 import tn.fss.ferforge.common.security.SerialFilters;
 
 /**
@@ -37,6 +38,7 @@ public final class OrganizerCli {
 
     public static void main(String[] args) throws Exception {
         SerialFilters.installJvmFilter();
+        RmiTimeouts.install(); // calls end after a time limit instead of waiting on a dead connection
         if (args.length == 0) {
             System.err.println("commands: enroll, create-event, issue-codes, revoke-code, set-on-time, open-round, "
                     + "extend-round, close-round, status");

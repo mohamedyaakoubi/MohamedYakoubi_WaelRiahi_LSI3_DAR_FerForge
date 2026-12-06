@@ -32,6 +32,7 @@ import tn.fss.ferforge.common.dto.RoundView;
 import tn.fss.ferforge.common.dto.SignedScore;
 import tn.fss.ferforge.common.dto.TeamView;
 import tn.fss.ferforge.common.presence.Heartbeat;
+import tn.fss.ferforge.common.rmi.RmiTimeouts;
 import tn.fss.ferforge.common.security.SerialFilters;
 
 /**
@@ -63,6 +64,7 @@ public final class JudgeApp extends Application {
     @Override
     public void start(Stage stage) throws Exception {
         SerialFilters.installJvmFilter();
+        RmiTimeouts.install(); // calls end after a time limit instead of waiting on a dead connection
         Application.setUserAgentStylesheet(new PrimerLight().getUserAgentStylesheet());
         String profile = System.getenv().getOrDefault("FERFORGE_JUDGE_PROFILE", "judge");
         Path folder = Path.of(System.getProperty("user.home"), ".ferforge");

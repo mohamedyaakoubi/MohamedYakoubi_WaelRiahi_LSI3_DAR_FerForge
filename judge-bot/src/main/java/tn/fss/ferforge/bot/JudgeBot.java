@@ -18,6 +18,7 @@ import tn.fss.ferforge.common.dto.EnrollResult;
 import tn.fss.ferforge.common.dto.RoundView;
 import tn.fss.ferforge.common.dto.TeamView;
 import tn.fss.ferforge.common.presence.Heartbeat;
+import tn.fss.ferforge.common.rmi.RmiTimeouts;
 import tn.fss.ferforge.common.security.SerialFilters;
 import tn.fss.ferforge.judge.Delivery;
 import tn.fss.ferforge.judge.HeartbeatSender;
@@ -64,6 +65,7 @@ public final class JudgeBot {
 
     public static void main(String[] args) throws Exception {
         SerialFilters.installJvmFilter();
+        RmiTimeouts.install(); // calls end after a time limit instead of waiting on a dead connection
         Map<String, String> env = System.getenv();
         String host = env.getOrDefault("FERFORGE_HOST", "localhost");
         String code = env.getOrDefault("FERFORGE_ENROLL_CODE", "").trim();

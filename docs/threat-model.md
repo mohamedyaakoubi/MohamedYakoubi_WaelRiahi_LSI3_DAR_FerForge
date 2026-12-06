@@ -132,7 +132,7 @@ Read from the OWASP ASVS repository, `5.0/en` (chapters V2, V6, V8). Level 1 and
 | The round closes while evaluations still wait | The judge believes they count | The server refuses them ("round closed"); the app shows them in red as refused, and warns before the close while any waits | `DeliveryTest`, `JudgeStatusTest` |
 | The broker restarts (it lives in the server) | Screens freeze on old data, or miss the ranking published while they reconnect | Automatic reconnect (ActiveMQ's failover transport); the server publishes the current ranking at start, and the broker replays it to a screen that subscribes again a moment later | `CatchUpTest`, `ReconnectTest`, two-machine run |
 | A projector starts in the middle of a round | It shows nothing until the next evaluation | The broker hands it the last ranking when it subscribes | `CatchUpTest`, two-machine run |
-| The server's machine stops without closing its connections (a reset) | A call waits until TCP gives up (about 34 s measured), so the next try comes later | Delivery runs in the background and the judge sees "waiting"; a time limit on RMI calls is added in slice S11 | Two-machine run (flagged, not fixed here) |
+| The server's machine stops without closing its connections (a reset) | A call waits until TCP gives up (about 34 s measured), so the next try comes later | Delivery runs in the background and the judge sees "waiting". **Update, 2026-12-06:** every client program now limits RMI calls (`RmiTimeouts`): an answer is awaited at most 15 s and a new connection at most 5 s; the JDK's default is to wait forever (read in its source, TCPChannel.java) | Two-machine run (34 s before); `RmiTimeoutsTest` |
 
 ## 4f. ASVS 5.0.0 requirements checked in slice S3
 
