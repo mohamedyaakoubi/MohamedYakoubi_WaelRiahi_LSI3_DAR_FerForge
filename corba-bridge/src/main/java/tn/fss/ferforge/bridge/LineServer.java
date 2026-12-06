@@ -30,6 +30,7 @@ public final class LineServer implements AutoCloseable {
     private final int maxLineBytes;
     private final int idleMillis;
     private final Set<Socket> open = ConcurrentHashMap.newKeySet();
+    private Thread acceptor;
 
     private LineServer(ServerSocket listener, Handler handler, int maxConnections, int maxLineBytes, int idleMillis) {
         this.listener = listener;
@@ -44,7 +45,8 @@ public final class LineServer implements AutoCloseable {
         ServerSocket listener = new ServerSocket();
         listener.bind(bind);
         LineServer server = new LineServer(listener, handler, maxConnections, maxLineBytes, idleMillis);
-        new Thread(server::accept, "bridge-accept").start(); // not a daemon: it keeps the process alive
+        server.acceptor = new Thread(server::accept, "bridge-accept"); // not a daemon: it keeps the process alive
+        server.acceptor.start();
         return server;
     }
 
@@ -122,5 +124,14 @@ public final class LineServer implements AutoCloseable {
         for (Socket s : open) {
             s.close();
         }
+        // While a thread is blocked in accept, the JDK finishes closing the listening socket only when
+        // that thread wakes up, so the port could still take a connection right after close returned.
+        try {
+            acceptor.join(CLOSE_WAIT_MILLIS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
+
+    private static final long CLOSE_WAIT_MILLIS = 2_000;
 }

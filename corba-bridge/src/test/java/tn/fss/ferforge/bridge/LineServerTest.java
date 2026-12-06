@@ -145,7 +145,15 @@ class LineServerTest {
         assertEquals("ok", in.readLine());
         server.close();
         server = null;
-        assertNull(in.readLine(), "the open connection ends at once, not after its idle time");
+        assertTrue(Thread.getAllStackTraces().keySet().stream().noneMatch(t -> t.getName().equals("bridge-accept")),
+                "the listening thread has ended when close returns, so the port is really closed");
+        try {
+            assertNull(in.readLine(), "the open connection ends at once, not after its idle time");
+        } catch (java.net.SocketTimeoutException e) {
+            throw new AssertionError("the open connection stayed open after close", e);
+        } catch (java.net.SocketException e) {
+            // "connection reset": the connection also ended at once, only less politely
+        }
         assertThrows(ConnectException.class, () -> new Socket("127.0.0.1", port).close());
     }
 }
