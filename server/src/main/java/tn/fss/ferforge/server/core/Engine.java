@@ -16,11 +16,13 @@ import tn.fss.ferforge.common.dto.SignedScore;
 import tn.fss.ferforge.messaging.RankingEvent;
 
 /**
- * The event's single entry point (design F1 to F5, F8, F10, F21). Each public method is
- * synchronized: one lock covers every check and the change it allows, so no evaluation is
+ * The event's single entry point (design F1 to F5, F8, F10, F21). Each public method that checks
+ * or changes the event is synchronized: one lock covers every check and the change it allows, so no evaluation is
  * accepted after the close and none is counted twice (ASVS v5.0.0-2.3.3, 2.3.4). The work is done
  * by one class per job: {@link Enrollment}, {@link OrganizerCommands}, {@link EventState},
  * {@link Scoring} and {@link Ranking}, which are only reached through this lock.
+ * The two lookups for presence are the exception: they only read the enrolled judges' keys, from a
+ * concurrent map, so a slow disk write of a score never delays a heartbeat.
  *
  * <p>Every change is written to the record before it is applied, and the whole state is rebuilt
  * from the record at start, so a restart forgets nothing. Record entries: {@code organizer-enrolled},
@@ -99,13 +101,13 @@ public final class Engine {
         return state.view(serverPublicKey);
     }
 
-    /** The key a judge enrolled with, for checking its heartbeats (design F7). */
-    public synchronized Optional<String> publicKeyOf(String judgeId) {
+    /** The key a judge enrolled with, for checking its heartbeats (design F7). Takes no lock. */
+    public Optional<String> publicKeyOf(String judgeId) {
         return enrollment.judge(judgeId).map(Enrollment.Judge::publicKey);
     }
 
-    /** The ids of the judges who enrolled, for the presence picture. */
-    public synchronized Set<String> judgeIds() {
+    /** The ids of the judges who enrolled, for the presence picture. Takes no lock. */
+    public Set<String> judgeIds() {
         return enrollment.judgeIds();
     }
 
