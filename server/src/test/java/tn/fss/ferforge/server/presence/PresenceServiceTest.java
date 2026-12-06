@@ -28,6 +28,32 @@ import tn.fss.ferforge.server.core.Clock;
 /** F7, F17 and the S4 failure rows: the console receives the presence picture at a steady pace. */
 class PresenceServiceTest {
 
+    /**
+     * Threat model T41: presence is live state, never record. No presence class holds or takes the
+     * record, the engine or the comments, so a heartbeat cannot be written down.
+     */
+    @Test
+    void noPresenceClassCanReachTheRecord() {
+        java.util.Set<Class<?>> forbidden = Set.of(tn.fss.ferforge.server.core.Journal.class, tn.fss.ferforge.server.core.Engine.class,
+                tn.fss.ferforge.server.core.FeedbackStore.class);
+        for (Class<?> c : new Class<?>[] {Presence.class, PresenceListener.class, PresenceService.class}) {
+            for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                assertFalse(forbidden.contains(f.getType()), c.getSimpleName() + "." + f.getName());
+            }
+            for (java.lang.reflect.Executable e : concat(c.getDeclaredConstructors(), c.getDeclaredMethods())) {
+                for (Class<?> p : e.getParameterTypes()) {
+                    assertFalse(forbidden.contains(p), c.getSimpleName() + "." + e.getName() + " takes " + p.getSimpleName());
+                }
+            }
+        }
+    }
+
+    private static List<java.lang.reflect.Executable> concat(java.lang.reflect.Executable[] a, java.lang.reflect.Executable[] b) {
+        List<java.lang.reflect.Executable> all = new java.util.ArrayList<>(List.of(a));
+        all.addAll(List.of(b));
+        return all;
+    }
+
     private final KeyPair rev1 = Ed25519Keys.generate();
     private final Map<String, String> keys = Map.of("rev-1", Ed25519Keys.encodePublic(rev1.getPublic()));
 

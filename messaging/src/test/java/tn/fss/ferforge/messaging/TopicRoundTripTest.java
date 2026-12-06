@@ -49,4 +49,28 @@ class TopicRoundTripTest {
         assertEquals(2, received.size());
         assertEquals("team-a", received.get(0).rows().get(0).teamId());
     }
+
+    /** Threat model T1 and constraint 11: JMS carries JSON text only; an object or bytes message is never read. */
+    @Test
+    void onlyTextMessagesReachTheHandler() throws Exception {
+        var received = new CopyOnWriteArrayList<String>();
+        var latch = new CountDownLatch(1);
+        try (var screen = new EventSubscriber(url, Topics.RANKING, json -> { received.add(json); latch.countDown(); })) {
+            jakarta.jms.Connection raw = new org.apache.activemq.ActiveMQConnectionFactory(url).createConnection();
+            try {
+                jakarta.jms.Session s = raw.createSession(false, jakarta.jms.Session.AUTO_ACKNOWLEDGE);
+                jakarta.jms.MessageProducer p = s.createProducer(s.createTopic(Topics.RANKING));
+                p.send(s.createObjectMessage(new java.util.ArrayList<>(List.of("not", "json"))));
+                jakarta.jms.BytesMessage bytes = s.createBytesMessage();
+                bytes.writeBytes(new byte[] {1, 2, 3});
+                p.send(bytes);
+                p.send(s.createTextMessage("{\"last\":true}"));
+            } finally {
+                raw.close();
+            }
+            assertTrue(latch.await(5, TimeUnit.SECONDS));
+            Thread.sleep(200); // anything else would have come before the text, in order
+        }
+        assertEquals(List.of("{\"last\":true}"), received);
+    }
 }
