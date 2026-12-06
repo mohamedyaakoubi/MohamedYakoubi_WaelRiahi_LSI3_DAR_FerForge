@@ -38,8 +38,18 @@ class SupplyChainPinsTest {
 
     static List<String> unpinnedImages(String dockerfile) {
         List<String> bad = new ArrayList<>();
+        // a multi-stage build names its stages ("FROM image@sha256:... AS base", then "FROM base AS build"):
+        // a FROM that names an earlier stage pulls nothing
+        List<String> stages = new ArrayList<>();
+        Matcher named = Pattern.compile("(?im)^FROM\\s+\\S+\\s+AS\\s+(\\S+)").matcher(dockerfile);
+        while (named.find()) {
+            stages.add(named.group(1).toLowerCase(java.util.Locale.ROOT));
+        }
         Matcher m = FROM.matcher(dockerfile);
         while (m.find()) {
+            if (stages.contains(m.group(1).toLowerCase(java.util.Locale.ROOT))) {
+                continue;
+            }
             if (!m.group(1).matches("\\S+@sha256:[0-9a-f]{64}")) {
                 bad.add(m.group(1));
             }

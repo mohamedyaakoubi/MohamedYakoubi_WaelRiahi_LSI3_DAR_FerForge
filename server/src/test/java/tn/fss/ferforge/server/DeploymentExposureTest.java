@@ -92,9 +92,16 @@ class DeploymentExposureTest {
         try (Stream<Path> files = Files.list(DEPLOY)) {
             for (Path file : files.toList()) {
                 String text = read(file);
-                for (String loosening : List.of("sun.rmi.registry.registryFilter", "sun.rmi.transport.dgcFilter", "jdk.serialFilter=",
+                for (String loosening : List.of("sun.rmi.registry.registryFilter", "sun.rmi.transport.dgcFilter",
                         "-agentlib:jdwp", "com.sun.management.jmxremote", "java.rmi.server.useCodebaseOnly=false")) {
                     assertFalse(text.contains(loosening), file.getFileName() + " sets " + loosening);
+                }
+                // a filter set on the command line (the Java 8 bridge sets it this way) must still refuse
+                // everything it does not name: it ends in !*
+                Matcher filter = Pattern.compile("jdk\\.serialFilter=([^\"\\s]*)").matcher(text);
+                while (filter.find()) {
+                    String value = filter.group(1);
+                    assertTrue(value.equals("!*") || value.endsWith(";!*"), file.getFileName() + " sets a filter that lets more through: " + value);
                 }
             }
         }
