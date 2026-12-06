@@ -28,6 +28,9 @@ final class OrganizerCommands {
     private record LastCommand(long seq, String name, String argsJson, CommandResult result) {}
 
     /** Event, team, judge and round ids: names the organizer types, short and plain. */
+    /** A round lasts at most 30 days: a peer review stays open about a week. */
+    static final int MAX_ROUND_SECONDS = 30 * 86_400;
+
     private static final Pattern NAME_ID = Pattern.compile("[A-Za-z0-9-]{1,32}");
 
     /** A SHA-256 fingerprint in hex. */
@@ -207,7 +210,7 @@ final class OrganizerCommands {
         if (state.roundIdUsed(roundId)) {
             throw new Refusal("round id " + roundId + " was already used");
         }
-        int seconds = number(args.get("durationSeconds"), "duration in seconds", 10, 86_400);
+        int seconds = number(args.get("durationSeconds"), "duration in seconds", 10, MAX_ROUND_SECONDS);
         List<String> teams = roundTeams(event, args.get("teams"));
         // checked before anything is written: a plan that cannot be made leaves the round closed (F9, T58)
         Map<String, List<String>> plan = Map.of();
@@ -317,7 +320,7 @@ final class OrganizerCommands {
 
     private CommandResult extendRound(Map<String, Object> args, long seq) {
         String roundId = id(args.get("roundId"), "round id");
-        int extra = number(args.get("extraSeconds"), "extra seconds", 1, 86_400);
+        int extra = number(args.get("extraSeconds"), "extra seconds", 1, MAX_ROUND_SECONDS);
         state.extend(roundId, extra, text(args.get("reason"), "reason", 200), seq);
         return CommandResult.done("round " + roundId + " extended by " + extra + " s", Map.of());
     }
@@ -343,6 +346,9 @@ final class OrganizerCommands {
         data.put("event", event == null ? "" : event.title());
         data.put("grid", event == null ? "" : event.grid().id());
         data.put("teams", String.valueOf(event == null ? 0 : event.teams().size()));
+        if (event != null) { // the console lists them by name (design F17)
+            event.teams().forEach((id, team) -> data.put("team:" + id, team.name()));
+        }
         data.put("codesIssued", String.valueOf(enrollment.codesIssued()));
         data.put("judgesEnrolled", String.valueOf(enrollment.judges().size()));
         data.put("round", round == null ? "" : round.id());
