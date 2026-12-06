@@ -352,6 +352,10 @@ h1 {
   border-color: var(--ff-info-border);
 }
 
+#review-body .notice {
+  max-width: 46rem;
+}
+
 .field-error {
   color: var(--ff-error);
   font-weight: 500;
@@ -375,6 +379,10 @@ h1 {
   border: 1px solid var(--ff-border);
   border-radius: var(--ff-radius);
   margin: 0 0 1.5rem;
+}
+
+.status-panel[hidden] {
+  display: none;
 }
 
 .status-cell {
@@ -747,23 +755,48 @@ h1 {
   width: auto;
 }
 
+/* The criteria sit in one panel, numbered, with the teacher's French wording under each. */
+.criteria {
+  margin-top: 1.75rem;
+  background: var(--ff-surface);
+  border: 1px solid var(--ff-border);
+  border-radius: var(--ff-radius);
+}
+
 .criterion {
-  padding-block: 1.1rem;
+  padding: 1.1rem 1rem;
   border-top: 1px solid var(--ff-border);
 }
 
+.criterion:first-child {
+  border-top: 0;
+}
+
 .criterion-label {
-  display: block;
+  display: flex;
+  gap: 0.6rem;
   font-weight: 500;
   margin-bottom: 0.2rem;
   max-width: 62ch;
 }
 
+.criterion-no {
+  flex: 0 0 1.2rem;
+  color: var(--ff-text-2);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
 .criterion-fr {
   font-size: 0.85rem;
+  font-style: italic;
   color: var(--ff-text-2);
-  margin: 0 0 0.6rem;
+  margin: 0 0 0.6rem 1.8rem;
   max-width: 66ch;
+}
+
+.bonus-item .criterion-fr {
+  font-style: italic;
 }
 
 .mark-row {
