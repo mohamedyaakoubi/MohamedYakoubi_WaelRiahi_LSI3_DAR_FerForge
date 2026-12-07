@@ -18,12 +18,9 @@
 
 </div>
 
-> [!NOTE]
-> **State on 7 December 2026.** Everything runs on one Google Cloud machine, and the public page is online (its address is in this repository's description). The server started again from an empty record on 7 December, ready for the first real event; the demonstration event shown in the video is no longer online. The load test of 30 judges and 100 viewers has run on a laptop, not yet against the cloud machine.
-
 ## What it looks like
 
-**The organizer console, after a fairness analysis.** Every organizer task is a form in one of four tabs; the results appear on the right.
+**The organizer console, after a fairness analysis.** Every organizer task is a form in one of its tabs; the results appear on the right.
 
 <img src="docs/images/console-results.png" alt="The organizer console with four tabs on the left (Event, Codes, Round, Results), the judges and their progress on the right, and below them the fairness flags of round R1, the first saying the winner is not certain" width="100%">
 
@@ -134,6 +131,8 @@ The other two apps: the organizer needs `FerForgeConsole.zip`, and a room with a
 ### Spaces: one server, many organizers
 
 Each organizer runs a **space** of their own on the same server: their events, codes, judges, rounds, ranking and record, which no other organizer sees or commands.
+
+<img src="docs/images/console-spaces.png" alt="The organizer console's Spaces tab: the connection to the server's full Tailscale name, the Space line showing main, the server owner's space, a title typed for a new organizer space, and the button Create the space and save its organizer code" width="45%">
 
 - The **server owner's space** is `main`. Its organizer enrolls with the **bootstrap code**: a one-time secret set by whoever starts the server (our deploy reads it from a local secrets file and never prints it). Pressing **Enroll** with it makes the console create the organizer's private key, kept in the `.ferforge` folder of the user folder; the server records only the public half, and from then on accepts commands signed with that key only. The code cannot make a second organizer.
 - In the console's **5. Spaces** tab, the owner types a title and presses **Create the space and save its organizer code...**. The server writes a signed `space-created` entry to the main record (with the code's fingerprint, never the code) and the code goes into a file. The owner sends that file to the new organizer, with the server's Tailscale share link.
@@ -420,11 +419,11 @@ Measured on 7 December 2026, on the `main` branch:
 
 | Kind | Tool | Count | State |
 |---|---|---|---|
-| Java unit, integration and concurrency tests, in 12 modules | JUnit 6, an embedded ActiveMQ broker, a real RMI registry, embedded PostgreSQL | 733 | All pass. 4 run only when the Docker-built CORBA chain is present, which CI provides |
+| Java unit, integration and concurrency tests, in 12 modules | JUnit 6, an embedded ActiveMQ broker, a real RMI registry, embedded PostgreSQL | 770 | All pass. 1 runs only when the Docker-built CORBA chain is present, which CI provides |
 | Python fairness service | pytest | 84 | All pass |
 | CORBA bridge, and the whole chain from a signed command to Python and back | JUnit on Java 8, a shell script with Docker | 35 and 2 | All pass |
-| Public page | Vitest | 107 | All pass |
-| Mutation testing: planted small faults the tests must catch | PIT | 7 modules | 89% to 99% caught, against a floor of 70% |
+| Public page | Vitest | 111 | All pass |
+| Mutation testing: planted small faults the tests must catch | PIT | 7 modules | 87% to 98% caught, against a floor of 70% |
 
 <details>
 <summary><b>Run the tests</b></summary>
