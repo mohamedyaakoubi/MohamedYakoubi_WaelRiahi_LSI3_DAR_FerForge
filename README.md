@@ -109,7 +109,23 @@ Security is described in [SECURITY.md](SECURITY.md).
 
 ## Use it for a real event
 
-You need the organizer console, the server's address, and the **bootstrap code**: a one-time code chosen by whoever started the server, used once to tie your console to the organizer role.
+Fer forgé runs two kinds of event on the same server:
+
+- **A live jury.** Jury members score each team on their own laptop, in the **judge app**, while the teams present. The ranking moves live on the room's projector. Example: a hackathon final or a project defence.
+- **A class peer review.** After hand-in, students grade other teams' projects with the teacher's grid, in a browser, on the public page. Nothing to install.
+
+In both, one **organizer** runs the event from the **organizer console**: teams, one-time codes, the round, the results. The organizer never scores. Each evaluation is signed with its author's own key, so whoever runs the event cannot write or change a score in someone else's name.
+
+| Person | Live jury | Class peer review | Gets |
+|---|---|---|---|
+| Teacher, or whoever runs the event | Organizer | Organizer | `FerForgeConsole.zip` |
+| Jury members | Judges | Not involved | `FerForgeJudge.zip` |
+| Students | Viewers | Peer reviewers | A browser |
+| The room's projector PC | Room screen | Not needed | `FerForgeProjector.zip` |
+
+The three apps are on the [latest release](../../releases/latest), with `SHA256SUMS.txt` to check them (see [the app folders](#run-it) below). The apps reach the server over a private network (Tailscale); browsers do not need it.
+
+The organizer also needs the server's address and the **bootstrap code**: a one-time code chosen by whoever started the server, used once to tie the console to the organizer role.
 
 ### Organizer: the console
 
@@ -350,7 +366,7 @@ pwsh -File packaging\windows\build-apps.ps1 -Jdk "C:\path\to\jdk-25"
 
 The script builds the modules with the Windows JavaFX jars, makes one runtime, runs `jpackage` for each app, and writes everything to `out\installers`: the app folders in `apps`, one zip per app, `SHA256SUMS.txt` and `clean-pc.wsb`. Before any zip is made, `packaging\windows\check_package.py` checks every file: no codes file, key, `.env`, `.git` or `.ferforge` folder, no test classes, nothing shaped like a one-time code, and each launcher passes exactly the deserialization filter of `pom.xml` (threat model T96 to T99). Its tests: `python -m unittest discover -s packaging/windows -p "test_*.py"`.
 
-For a classmate: unzip, then double-click `FerForgeJudge.exe`. The app is not signed with a paid certificate, so Windows SmartScreen may warn on the first start ("More info", then "Run anyway"). Check the zip first: `Get-FileHash FerForgeJudge.zip -Algorithm SHA256` must equal its line in `SHA256SUMS.txt`. Each folder carries a `README-FIRST.txt` with these steps.
+Built zips are attached to each [release](../../releases). To use one: unzip, then double-click its `.exe` (for a judge, `FerForgeJudge.exe`). The app is not signed with a paid certificate, so Windows SmartScreen may warn on the first start ("More info", then "Run anyway"). Check the zip first: `Get-FileHash FerForgeJudge.zip -Algorithm SHA256` must equal its line in `SHA256SUMS.txt`. Each folder carries a `README-FIRST.txt` with these steps.
 
 **Clean-PC test.** With Windows Sandbox turned on (Windows Pro, Enterprise or Education; "Turn Windows features on or off", "Windows Sandbox", needs administrator rights once), open `out\installers\clean-pc.wsb`. The sandbox is a fresh Windows with no Java; it sees only the app folders, read-only, and starts the judge app. Closing it deletes everything in it.
 
@@ -407,7 +423,7 @@ Load: 30 judges and 100 browser viewers at once, on one laptop. In every run no 
 | Score server, web gateway, CORBA bridge, fairness service | Docker images pinned by digest, started by the cloud machine's start script ([deploy/vm-startup.sh](deploy/vm-startup.sh)). RMI, JMS and UDP ports are open on the private network only |
 | The web gateway's public address | A Cloudflare tunnel, opened outward from the machine, so no port faces the internet |
 | Public page | Static files built from `web/`, served by Vercel |
-| Desktop apps for classmates | Windows app folders with their own Java, in zip files (see below) |
+| Desktop apps (organizer, judges, room screen) | Windows app folders with their own Java, in zip files on the [releases page](../../releases) |
 
 ## Documentation
 
