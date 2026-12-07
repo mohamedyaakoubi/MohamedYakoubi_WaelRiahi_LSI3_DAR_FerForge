@@ -48,7 +48,7 @@ if (-not $SkipMaven) {
     $env:PATH = "$(Split-Path $Docker);$env:PATH"   # the credential helper sits next to docker.exe
     Invoke-Tool $Docker @('run', '--rm', '-v', "${Repo}:/w", '-v', 'ferforge-m2:/root/.m2', '-w', '/w',
         'maven:3.9-eclipse-temurin-25', 'mvn', '-B', '-ntp', '-pl', 'judge-app,organizer-console,projector-app', '-am',
-        '-Djavafx.platform=win', 'verify',
+        '-Djavafx.platform=win', 'clean', 'verify',
         'org.apache.maven.plugins:maven-dependency-plugin:3.11.0:copy-dependencies', '-DincludeScope=runtime')
 }
 

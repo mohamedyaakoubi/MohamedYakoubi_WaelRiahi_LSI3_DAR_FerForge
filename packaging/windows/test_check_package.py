@@ -62,6 +62,13 @@ class CheckPackageTest(unittest.TestCase):
     def test_a_clean_app_folder_passes(self):
         self.assertEqual([], self.problems())
 
+    def test_two_versions_of_one_library_are_caught(self):
+        # a stale build left the old jar beside the new one; Java may load the old one
+        self.jar("ferforge-common-0.1.0-SNAPSHOT.jar", {"a.class": b"\xca\xfe"})
+        self.jar("ferforge-common-0.2.0-SNAPSHOT.jar", {"a.class": b"\xca\xfe"})
+        problems = check_package.check_app(self.app, PATTERN)
+        self.assertTrue(any("two versions of ferforge-common" in p for p in problems), problems)
+
     def test_a_codes_file_is_caught(self):
         (self.app / "app" / "s12-codes.csv").write_text("judgeId,ownTeam,code\n", encoding="utf-8")
         self.assertCaught("secret-shaped", self.problems())

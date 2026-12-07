@@ -71,6 +71,14 @@ def check_app(folder: Path, pattern: str) -> list[str]:
         elif path.suffix.lower() in TEXT_SUFFIXES and path.stat().st_size <= TEXT_LIMIT and not rel.endswith("lib/modules"):
             if CODE.search(path.read_bytes()):
                 problems.append(f"{folder.name}/{rel}: holds text shaped like a one-time code")
+    # two versions of one library in the same folder: Java may load the old one (a stale build)
+    seen = {}
+    for jar in sorted((folder / "app").glob("*.jar")):
+        match = re.match(r"^(.*?)-(\d[\w.\-]*)\.jar$", jar.name)
+        artifact = match.group(1) if match else jar.stem
+        if artifact in seen:
+            problems.append(f"{folder.name}/app: two versions of {artifact} ({seen[artifact]} and {jar.name})")
+        seen[artifact] = jar.name
     cfgs = list((folder / "app").glob("*.cfg"))
     if not cfgs:
         problems.append(f"{folder.name}: no launcher settings (app/*.cfg)")
