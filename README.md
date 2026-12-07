@@ -342,7 +342,7 @@ With `--anchors TOPIC --event NAME` it also reads the event's anchors on the Hed
 The server copies the record and the comments to Neon (a hosted PostgreSQL database) after each receipt. To rebuild an event's files from that copy into an empty folder:
 
 ```
-FERFORGE_OFFSITE_URL=... FERFORGE_OFFSITE_EVENT=s5-demo java -cp server/target/ferforge-server.jar tn.fss.ferforge.server.offsite.RestoreCli data/restored
+FERFORGE_OFFSITE_URL=... FERFORGE_OFFSITE_EVENT=s5-demo FERFORGE_OFFSITE_KEY=... java -cp server/target/ferforge-server.jar tn.fss.ferforge.server.offsite.RestoreCli data/restored
 ```
 
 It checks the whole chain and every comment before writing anything, never writes into a folder that already holds a record, and prints how many entries it restored and the head fingerprint, to compare with the audit of the last copy you trust. Start the server on that folder with the same receipt key, kept outside the disk, and the judges' apps accept it.
@@ -362,6 +362,7 @@ It checks the whole chain and every comment before writing anything, never write
 | `FERFORGE_PRESENCE_BIND` | `0.0.0.0:9876` | The UDP port of the judges' heartbeats |
 | `FERFORGE_OFFSITE_URL` | none (copy off) | The off-site copy's PostgreSQL address (Neon), `postgresql://user:password@host/database`; a secret, never logged; TLS with the certificate checked |
 | `FERFORGE_OFFSITE_EVENT` | the data folder's name | The name of this event's rows in the copy |
+| `FERFORGE_OFFSITE_KEY` | none (copy off) | 32 random bytes in Base64 that encrypt every line of the copy (AES-256-GCM) before it leaves the server; a secret, kept apart from the machine, needed to restore. Without it the copy is never sent |
 | `FERFORGE_HEDERA_OPERATOR_ID`, `FERFORGE_HEDERA_OPERATOR_KEY`, `FERFORGE_HEDERA_TOPIC`, `FERFORGE_HEDERA_SUBMIT_KEY` | none (anchors off) | The Hedera testnet account that pays, its key (DER), the anchor topic and its submit key (DER); all four or none; the keys are secrets, never logged. Create the topic once with `tn.fss.ferforge.server.anchor.AnchorTopicCli` |
 | `FERFORGE_AI_PROJECT` | none (AI helpers off) | The Google Cloud project that pays for the AI helpers; the server signs in with the machine's own service account, so there is no key to store |
 | `FERFORGE_AI_TOTAL_USD`, `FERFORGE_AI_DAY_USD`, `FERFORGE_AI_JUDGE_USD`, `FERFORGE_AI_ORGANIZER_USD` | 30, 5, 0.75, 3 | Spending caps in dollars: for all calls, for one day (UTC), for each judge, for the organizer. A call whose worst case would pass a cap is not made |
