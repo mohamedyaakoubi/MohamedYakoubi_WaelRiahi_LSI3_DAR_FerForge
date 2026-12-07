@@ -71,7 +71,7 @@ class RoundsTest {
         assertTrue(f.command("close-round", Map.of("roundId", "R1")).ok());
         assertTrue(f.command("open-round", Map.of("roundId", "R2", "durationSeconds", 600)).ok());
         assertTrue(f.command("close-round", Map.of("roundId", "R2")).ok());
-        assertEquals("round id R1 was already used", f.command("open-round", Map.of("roundId", "R1", "durationSeconds", 600)).message());
+        assertEquals("round id R1 was already used in this record; use R3", f.command("open-round", Map.of("roundId", "R1", "durationSeconds", 600)).message());
     }
 
     @Test

@@ -30,7 +30,8 @@ final class EventState {
     private final Clock clock;
     private EventInfo event;
     private Round round;
-    private final Set<String> roundIds = new HashSet<>();
+    private final Set<String> roundIds = new HashSet<>(); // every round of the record, all events: an id is never reused
+    private final Set<String> eventRounds = new HashSet<>(); // the rounds of the current event only
     private RoundRecord lastRound;
     private long lastMillis;
     /** The current round's plan (design F9): judge to the teams they review; empty when every judge reviews every team. */
@@ -66,6 +67,40 @@ final class EventState {
         return roundIds.contains(roundId);
     }
 
+    /** Whether the round belongs to the current event (an ended event's rounds are set aside). */
+    boolean roundInEvent(String roundId) {
+        return eventRounds.contains(roundId);
+    }
+
+    /** Whether the round belongs to the current event and is closed (by the organizer or by its deadline). */
+    boolean roundClosedInEvent(String roundId) {
+        return eventRounds.contains(roundId) && !(round != null && round.id().equals(roundId) && round.isOpen(clock));
+    }
+
+    /** The first round id R1, R2, ... that the record has not used yet, to suggest to the organizer. */
+    String nextRoundId() {
+        int n = 1;
+        while (roundIds.contains("R" + n)) {
+            n++;
+        }
+        return "R" + n;
+    }
+
+    /**
+     * Ends the current event (design F1): an entry in the record, so nothing is erased. The event,
+     * its rounds and its codes are set aside, and the next event can be created on the same server.
+     * Refused while a round is open: close it first, so no evaluation is cut off silently.
+     */
+    Journal.Entry end(String reason, long seq) {
+        EventInfo current = requireEvent();
+        if (roundOpen()) {
+            throw new Refusal("round " + round.id() + " is still open; close it first");
+        }
+        Journal.Entry entry = record.append("event-ended", Map.of("seq", seq, "eventId", current.eventId(), "reason", reason));
+        replayEventEnded();
+        return entry;
+    }
+
     void create(Map<String, Object> payload) {
         if (event != null) {
             throw new Refusal("an event already exists");
@@ -91,6 +126,7 @@ final class EventState {
         }
         Journal.Entry entry = record.append("round-opened", payload);
         roundIds.add(roundId);
+        eventRounds.add(roundId);
         round = Round.open(roundId, teams, seconds, nonce, clock);
         assignment = Map.copyOf(plan);
         return entry;
@@ -170,6 +206,7 @@ final class EventState {
     @SuppressWarnings("unchecked")
     void replayRoundOpened(Map<String, Object> p) {
         roundIds.add((String) p.get("roundId"));
+        eventRounds.add((String) p.get("roundId"));
         Map<String, List<String>> plan = new HashMap<>();
         if (p.get("assignment") instanceof Map<?, ?> recorded) {
             recorded.forEach((judge, teams) -> plan.put((String) judge, List.copyOf((List<String>) teams)));
@@ -178,6 +215,15 @@ final class EventState {
         lastRound = new RoundRecord((String) p.get("roundId"), (List<String>) p.get("teams"),
                 ((Number) p.get("durationSeconds")).longValue(), ((Number) p.get("openedMillis")).longValue(),
                 (String) p.get("nonce"), 0, false);
+    }
+
+    /** After an {@code event-ended} entry: no event, no round, no plan; round ids stay used. */
+    void replayEventEnded() {
+        event = null;
+        round = null;
+        lastRound = null;
+        assignment = Map.of();
+        eventRounds.clear();
     }
 
     void replayRoundExtended(Map<String, Object> p) {

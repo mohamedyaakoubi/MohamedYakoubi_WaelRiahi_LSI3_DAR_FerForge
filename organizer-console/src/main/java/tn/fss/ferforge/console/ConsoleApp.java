@@ -96,6 +96,8 @@ public final class ConsoleApp extends Application {
     private final ComboBox<TeamItem> digestTeam = new ComboBox<>();
     private final ComboBox<String> rankingKind = new ComboBox<>();
     private final TextField rankingReason = new TextField();
+    private final TextField endReason = new TextField();
+    private volatile String suggestedRound = "R1";
     private final TextArea output = new TextArea();
     private volatile Map<String, String> teams = Map.of();
     private volatile String reportHash = "";
@@ -175,6 +177,7 @@ public final class ConsoleApp extends Application {
         rankingKind.getItems().setAll("raw", "adjusted");
         rankingKind.setValue("raw");
         rankingReason.setPromptText("why this ranking (recorded)");
+        endReason.setPromptText("why it ends (recorded), for example: peer review done");
         for (ComboBox<?> box : List.of(teamChoice, digestTeam, rankingKind)) {
             box.setMaxWidth(Double.MAX_VALUE);
         }
@@ -184,7 +187,7 @@ public final class ConsoleApp extends Application {
         output.setWrapText(true);
         output.setPrefRowCount(14);
         output.setPromptText("Results appear here.");
-        for (TextField field : List.of(host, bootstrapCode, eventTitle, revokeId, roundId, reason, rankingReason)) {
+        for (TextField field : List.of(host, bootstrapCode, eventTitle, revokeId, roundId, reason, rankingReason, endReason)) {
             field.setMaxWidth(Double.MAX_VALUE);
             GridPane.setHgrow(field, Priority.ALWAYS);
         }
@@ -210,7 +213,10 @@ public final class ConsoleApp extends Application {
                 section("New event", new VBox(8, label("Title"), eventTitle, label("Grid"), gridChoice,
                         label("Teams, one per line"), teamList, hint("Each team gets an id: team-01, team-02... in this order. "
                                 + "Every team starts on time; mark a late one in the Round tab. An event cannot be changed once created."),
-                        create)));
+                        create)),
+                section("Finish this event", new VBox(8, endReason, button("Finish this event...", () -> endEvent(stage)),
+                        hint("Close its round first. The event and all its evaluations stay in the record, which can still be "
+                                + "audited; its codes stop working. Then create the next event above."))));
 
         // 2. the codes
         Button issue = button("Issue the codes to a file...", () -> issueCodes(stage));
@@ -384,6 +390,25 @@ public final class ConsoleApp extends Application {
             return;
         }
         command("create-event", args, "event created; now issue the codes (tab 2)");
+    }
+
+    private void endEvent(Stage stage) {
+        String why = endReason.getText().trim();
+        if (why.isEmpty()) {
+            status.setText("Type why the event ends; the reason is recorded");
+            return;
+        }
+        javafx.scene.control.Alert ask = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.CONFIRMATION,
+                "The current event will be finished. Its record stays and can still be audited, but its codes stop "
+                        + "working and its teams can no longer read their comments here. This cannot be undone.",
+                javafx.scene.control.ButtonType.CANCEL, javafx.scene.control.ButtonType.OK);
+        ask.initOwner(stage);
+        ask.setHeaderText("Finish this event?");
+        if (ask.showAndWait().filter(javafx.scene.control.ButtonType.OK::equals).isEmpty()) {
+            return;
+        }
+        endReason.clear();
+        command("end-event", Map.of("reason", why), "event finished; create the next one in tab 1");
     }
 
     private void fillReviewers() {
@@ -607,6 +632,12 @@ public final class ConsoleApp extends Application {
                 header.setText(ConsoleModel.header(statusResult));
                 showTeams(statusResult.ok() ? ConsoleModel.teams(statusResult.data()) : Map.of());
                 String current = statusResult.data().getOrDefault("round", "");
+                String next = statusResult.data().getOrDefault("nextRoundId", "");
+                if (current.isEmpty() && !next.isEmpty() && !roundId.isFocused()
+                        && (roundId.getText().isBlank() || roundId.getText().trim().equals(suggestedRound))) {
+                    roundId.setText(next); // the event has no round yet: suggest the first id the record has not used
+                    suggestedRound = next;
+                }
                 if (!roundFieldFilled && !current.isEmpty()) {
                     roundId.setText(current); // once after connecting; later the organizer's own text stays
                     roundFieldFilled = true;

@@ -39,7 +39,7 @@ final class Digests {
         if (!state.requireEvent().teams().containsKey(teamId)) {
             throw new Refusal("unknown team " + teamId);
         }
-        if (!state.roundIdUsed(roundId)) {
+        if (!state.roundInEvent(roundId)) {
             throw new Refusal("unknown round " + roundId);
         }
         if (state.roundOpen() && state.round().id().equals(roundId)) {

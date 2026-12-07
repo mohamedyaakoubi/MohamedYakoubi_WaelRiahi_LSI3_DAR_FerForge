@@ -35,7 +35,7 @@ public final class Audit {
     private static final Map<String, String> COMMAND_OF = Map.of("event-created", "create-event", "code-issued", "issue-codes",
             "code-revoked", "revoke-code", "team-on-time", "set-on-time", "round-opened", "open-round",
             "round-extended", "extend-round", "round-closed", "close-round", "ranking-chosen", "choose-ranking",
-            "digest-approved", "approve-digest");
+            "digest-approved", "approve-digest", "event-ended", "end-event");
 
     private Audit() {}
 

@@ -89,7 +89,7 @@ class OrganizerTest {
     @Test
     void anEventIsCreatedOnce() {
         f.organizer().event(EngineFixture.peerGrid());
-        assertEquals("an event already exists", f.command("create-event", Map.of("eventId", "e2", "title", "Again",
+        assertEquals("an event already exists; finish it first (end-event)", f.command("create-event", Map.of("eventId", "e2", "title", "Again",
                 "teams", EngineFixture.teams(), "grid", EngineFixture.peerGrid())).message());
     }
 

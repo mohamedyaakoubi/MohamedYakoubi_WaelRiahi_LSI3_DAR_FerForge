@@ -28,7 +28,8 @@ import tn.fss.ferforge.messaging.RankingEvent;
  * from the record at start, so a restart forgets nothing. Record entries: {@code organizer-enrolled},
  * {@code event-created}, {@code code-issued}, {@code code-revoked}, {@code judge-enrolled},
  * {@code team-on-time}, {@code round-opened}, {@code round-extended}, {@code round-closed},
- * {@code round-resumed}, {@code score}, {@code ranking-chosen}.
+ * {@code round-resumed}, {@code score}, {@code ranking-chosen}, {@code digest-approved}, {@code event-ended}.
+ * An ended event stays in the record; only the server's view moves on to the next event.
  */
 public final class Engine {
 
@@ -134,6 +135,10 @@ public final class Engine {
             switch (e.type()) {
                 case "organizer-enrolled" -> enrollment.replayOrganizer(p);
                 case "event-created" -> state.replayEventCreated(p);
+                case "event-ended" -> {
+                    state.replayEventEnded();
+                    enrollment.endEvent();
+                }
                 case "code-issued" -> enrollment.replayIssued(p);
                 case "code-revoked" -> enrollment.replayRevoked(p);
                 case "judge-enrolled" -> enrollment.replayEnrolled(p);

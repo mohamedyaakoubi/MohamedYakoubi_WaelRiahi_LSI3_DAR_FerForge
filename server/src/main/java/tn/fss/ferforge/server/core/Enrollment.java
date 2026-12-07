@@ -200,6 +200,16 @@ final class Enrollment {
 
     // ------------------------------------------------------------------ rebuilding from the record
 
+    /**
+     * After an {@code event-ended} entry: the event's codes and judges are set aside, so an old code
+     * or key cannot score the next event. The organizer stays enrolled.
+     */
+    void endEvent() {
+        codes.clear();
+        codeOfJudge.clear();
+        judges.clear();
+    }
+
     void replayOrganizer(Map<String, Object> p) {
         organizerKey = (String) p.get("publicKey");
     }

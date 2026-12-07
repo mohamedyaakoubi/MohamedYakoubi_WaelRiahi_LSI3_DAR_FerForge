@@ -191,6 +191,12 @@ final class RecordView {
                     scores.add(s);
                     scoreIds.add(s.scoreId());
                 }
+                case "event-ended" -> { // an ended event's reviewers and comments are set aside, never mixed into the next
+                    ownTeams.clear();
+                    reviewers.clear();
+                    scores.clear();
+                    approved.clear();
+                }
                 case "digest-approved" -> approved.put(p.get("roundId") + "|" + p.get("teamId"), String.valueOf(p.get("digestHash")));
                 default -> { }
             }

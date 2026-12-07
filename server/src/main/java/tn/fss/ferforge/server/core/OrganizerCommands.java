@@ -96,6 +96,7 @@ final class OrganizerCommands {
         try {
             result = switch (command.name()) {
                 case "create-event" -> createEvent(args, command.seq());
+                case "end-event" -> endEvent(args, command.seq());
                 case "issue-codes" -> issueCodes(args, command.seq());
                 case "revoke-code" -> revokeCode(args, command.seq());
                 case "set-on-time" -> setOnTime(args, command.seq());
@@ -129,7 +130,7 @@ final class OrganizerCommands {
     @SuppressWarnings("unchecked")
     private CommandResult createEvent(Map<String, Object> args, long seq) {
         if (state.event() != null) {
-            throw new Refusal("an event already exists");
+            throw new Refusal("an event already exists; finish it first (end-event)");
         }
         String eventId = id(args.get("eventId"), "event id");
         String title = text(args.get("title"), "title", 120);
@@ -151,6 +152,15 @@ final class OrganizerCommands {
         Grid grid = Grids.fromMap((Map<String, Object>) args.get("grid"));
         state.create(Map.of("seq", seq, "eventId", eventId, "title", title, "teams", clean, "grid", Grids.toMap(grid)));
         return CommandResult.done("event " + eventId + " created with " + clean.size() + " teams", Map.of());
+    }
+
+    private CommandResult endEvent(Map<String, Object> args, long seq) {
+        String title = state.requireEvent().title();
+        String reason = text(args.get("reason"), "reason", 200);
+        Journal.Entry entry = state.end(reason, seq);
+        enrollment.endEvent();
+        ranking.publishEmpty(entry.position());
+        return CommandResult.done("event \"" + title + "\" finished; its record stays; a new event can be created", Map.of());
     }
 
     @SuppressWarnings("unchecked")
@@ -208,7 +218,7 @@ final class OrganizerCommands {
         }
         String roundId = id(args.get("roundId"), "round id");
         if (state.roundIdUsed(roundId)) {
-            throw new Refusal("round id " + roundId + " was already used");
+            throw new Refusal("round id " + roundId + " was already used in this record; use " + state.nextRoundId());
         }
         int seconds = number(args.get("durationSeconds"), "duration in seconds", 10, MAX_ROUND_SECONDS);
         List<String> teams = roundTeams(event, args.get("teams"));
@@ -243,7 +253,7 @@ final class OrganizerCommands {
     /** Only checks the command: the analysis runs after the engine's lock is free ({@code FairnessService}). */
     private CommandResult fairness(Map<String, Object> args) {
         String roundId = id(args.get("roundId"), "round id");
-        if (!state.roundIdUsed(roundId)) {
+        if (!state.roundInEvent(roundId)) {
             throw new Refusal("unknown round " + roundId);
         }
         return CommandResult.done("round " + roundId, Map.of("roundId", roundId));
@@ -352,6 +362,7 @@ final class OrganizerCommands {
         data.put("codesIssued", String.valueOf(enrollment.codesIssued()));
         data.put("judgesEnrolled", String.valueOf(enrollment.judges().size()));
         data.put("round", round == null ? "" : round.id());
+        data.put("nextRoundId", state.nextRoundId());
         data.put("roundOpen", String.valueOf(state.roundOpen()));
         data.put("secondsLeft", String.valueOf(round == null ? 0 : round.remainingMillis(clock) / 1000));
         if (round != null) {

@@ -23,6 +23,15 @@ final class Ranking {
         this.publisher = publisher;
     }
 
+    /** After the event ended: an empty ranking with no round, so every screen clears. */
+    void publishEmpty(long position) {
+        try {
+            publisher.accept(new RankingEvent(position + 1, "", 0, List.of()));
+        } catch (RuntimeException e) {
+            // the end is already recorded; a screen that missed it reads the empty round view
+        }
+    }
+
     /** Publishes the ranking after the record entry at {@code position}; its number is position + 1. */
     void publish(long position, Map<String, long[]> roundTotals) {
         Round round = state.round();

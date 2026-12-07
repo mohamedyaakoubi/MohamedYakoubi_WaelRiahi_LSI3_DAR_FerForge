@@ -43,7 +43,7 @@ final class RankingChoices {
         if (!RANKINGS.contains(ranking)) {
             throw new Refusal("ranking must be raw or adjusted");
         }
-        if (!state.roundIdUsed(roundId)) {
+        if (!state.roundInEvent(roundId)) {
             throw new Refusal("unknown round " + roundId);
         }
         if (state.roundOpen() && state.round().id().equals(roundId)) {

@@ -56,6 +56,12 @@ public final class FairnessInput {
                 grid = Grids.fromMap((Map<String, Object>) p.get("grid"));
                 ((List<Map<String, Object>>) p.get("teams")).forEach(t -> onTime.put((String) t.get("id"), Boolean.TRUE.equals(t.get("onTime"))));
             }
+            case "event-ended" -> { // the next event starts with no teams, codes or judges
+                onTime.clear();
+                ownTeamOfCode.clear();
+                judges.clear();
+                lastSent.clear();
+            }
             case "team-on-time" -> onTime.put((String) p.get("teamId"), Boolean.TRUE.equals(p.get("onTime")));
             case "code-issued" -> ownTeamOfCode.put((String) p.get("codeHash"), (String) p.get("ownTeam"));
             case "judge-enrolled" -> judges.put((String) p.get("judgeId"), ownTeamOfCode.get((String) p.get("codeHash")));
