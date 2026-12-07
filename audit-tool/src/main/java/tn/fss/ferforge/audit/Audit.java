@@ -32,10 +32,12 @@ public final class Audit {
     }
 
     /** The record types an organizer command writes, with that command's name. */
-    private static final Map<String, String> COMMAND_OF = Map.of("event-created", "create-event", "code-issued", "issue-codes",
-            "code-revoked", "revoke-code", "team-on-time", "set-on-time", "round-opened", "open-round",
-            "round-extended", "extend-round", "round-closed", "close-round", "ranking-chosen", "choose-ranking",
-            "digest-approved", "approve-digest", "event-ended", "end-event");
+    private static final Map<String, String> COMMAND_OF = Map.ofEntries(Map.entry("event-created", "create-event"),
+            Map.entry("code-issued", "issue-codes"), Map.entry("code-revoked", "revoke-code"), Map.entry("team-on-time", "set-on-time"),
+            Map.entry("round-opened", "open-round"), Map.entry("round-extended", "extend-round"),
+            Map.entry("round-closed", "close-round"), Map.entry("ranking-chosen", "choose-ranking"),
+            Map.entry("digest-approved", "approve-digest"), Map.entry("event-ended", "end-event"),
+            Map.entry("space-created", "create-space"));
 
     private Audit() {}
 

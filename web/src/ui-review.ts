@@ -27,6 +27,7 @@ import {
   savePendingKey,
 } from "./store";
 import type { Identity, OutboxItem, ReceiptItem } from "./store";
+import { addressFor, MAIN, spaceId } from "./space";
 
 const KEY_CHANGED =
   "The server's key is not the one you enrolled with. Do not send anything. Tell the organizer.";
@@ -39,6 +40,7 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
   let storageProblem: string | null = null;
   let keyGone = false;
   let newCode = false; // an enrolled browser asked to enroll again with a new code
+  let elsewhere = ""; // the space this browser enrolled in, when the page shows another one
   let busy = false;
 
   let form: FormHandle | null = null;
@@ -186,6 +188,16 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
       storageProblem
         ? h("p", { class: "notice notice-warn" }, icon("alert"), ` ${storageProblem}`)
         : null,
+      elsewhere !== ""
+        ? h(
+            "p",
+            { class: "notice" },
+            icon("info"),
+            " This browser is enrolled in another space. ",
+            h("a", { href: addressFor(elsewhere, window.location) }, "Open that space"),
+            ", or enter a code for this one below.",
+          )
+        : null,
       keyGone
         ? h(
             "p",
@@ -238,6 +250,7 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
         ownTeam: answer.ownTeam,
         serverPublicKey: answer.serverPublicKey,
         keyPair,
+        spaceId: answer.spaceId,
       };
       try {
         await saveIdentity(identity);
@@ -248,6 +261,11 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
       keyGone = false;
       newCode = false;
       codeInput.value = "";
+      if (answer.spaceId !== spaceId()) {
+        // the code belongs to another organizer's space: open the page of that space, on this tab
+        window.location.replace(addressFor(answer.spaceId, window.location));
+        return;
+      }
       showNote(null);
       renderIdentity();
       renderForm();
@@ -722,6 +740,11 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
     if (identity && !identity.keyPair) {
       identity = undefined;
       keyGone = true;
+    }
+    if (identity && (identity.spaceId ?? MAIN) !== spaceId()) {
+      // enrolled in another space: this page belongs to another organizer, so this key does nothing here
+      elsewhere = identity.spaceId ?? MAIN;
+      identity = undefined;
     }
   }
   renderIdentity();

@@ -4,6 +4,7 @@
 import { GATEWAY } from "./config";
 import { apiUrl, parseRanking } from "./live";
 import type { Ranking } from "./live";
+import { withSpace } from "./space";
 
 export class ApiError extends Error {
   /** HTTP status, or 0 when the gateway could not be reached. */
@@ -54,7 +55,7 @@ const NETWORK = "The gateway cannot be reached. Check your connection and try ag
 async function request(method: "GET" | "POST", path: string, body?: unknown): Promise<unknown> {
   let res: Response;
   try {
-    res = await fetch(apiUrl(GATEWAY, path), {
+    res = await fetch(apiUrl(GATEWAY, withSpace(path)), {
       method,
       headers: body === undefined ? {} : { "Content-Type": "application/json" },
       body: body === undefined ? null : JSON.stringify(body),
@@ -281,6 +282,8 @@ export type EnrollAnswer = {
   judgeId: string;
   ownTeam: string;
   serverPublicKey: string;
+  /** The space the code belongs to: the page moves there and names it in every later call. */
+  spaceId: string;
 };
 
 export async function enroll(code: string, publicKey: string): Promise<EnrollAnswer> {
@@ -292,6 +295,7 @@ export async function enroll(code: string, publicKey: string): Promise<EnrollAns
     judgeId: str(v["judgeId"]),
     ownTeam: str(v["ownTeam"]),
     serverPublicKey: str(v["serverPublicKey"]),
+    spaceId: str(v["spaceId"]) === "" ? "main" : str(v["spaceId"]),
   };
 }
 

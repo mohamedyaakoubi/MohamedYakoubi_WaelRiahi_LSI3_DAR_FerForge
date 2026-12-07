@@ -32,7 +32,7 @@ final class JudgeSession implements AutoCloseable {
                              Runnable afterDelivery) throws Exception {
         JudgeClient client = JudgeClient.connect(server, registryPort, identity);
         Delivery delivery = new Delivery(outbox, null, () -> JudgeClient.lookUp(server, registryPort), client::pinnedServerKey,
-                Math::random);
+                Math::random, identity::spaceId);
         DeliveryLoop loop = new DeliveryLoop(delivery, afterDelivery);
         HeartbeatSender heartbeat = new HeartbeatSender(new InetSocketAddress(server, presencePort), identity,
                 System::currentTimeMillis);

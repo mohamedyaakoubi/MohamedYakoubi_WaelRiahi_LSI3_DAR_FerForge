@@ -38,7 +38,7 @@ class CheckCommentTest {
     void setUp() throws Exception {
         Files.writeString(dir.resolve("journal.jsonl"), "");
         Files.writeString(dir.resolve("feedback.jsonl"), "");
-        AiService ai = request -> {
+        AiService ai = (space, request) -> {
             received.add(request);
             return answer;
         };

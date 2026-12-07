@@ -10,15 +10,19 @@ import tn.fss.ferforge.server.ai.CommentChecks;
 /** The remote object behind the judges' optional AI helper, on the same private port as the others (threat model T1). */
 public final class AiServiceImpl extends UnicastRemoteObject implements AiService {
 
-    private final transient CommentChecks checks;
+    private final transient Routes routes;
 
     public AiServiceImpl(int port, CommentChecks checks) throws RemoteException {
+        this(port, Routes.single(new Routes.Target("main", null, null, null, null, checks)));
+    }
+
+    public AiServiceImpl(int port, Routes routes) throws RemoteException {
         super(port);
-        this.checks = checks;
+        this.routes = routes;
     }
 
     @Override
-    public CheckAnswer checkComment(CheckRequest request) {
-        return checks.check(request);
+    public CheckAnswer checkComment(String spaceId, CheckRequest request) {
+        return routes.space(spaceId).map(t -> t.checks().check(request)).orElseGet(() -> CheckAnswer.refused("unknown space"));
     }
 }

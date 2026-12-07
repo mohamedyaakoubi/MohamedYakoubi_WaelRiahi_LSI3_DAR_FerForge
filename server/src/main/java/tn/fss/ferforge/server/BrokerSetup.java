@@ -68,7 +68,9 @@ final class BrokerSetup {
     /** Every topic limits a slow subscriber's backlog; the ranking and presence topics also keep their last message. */
     static PolicyMap catchUpPolicy() {
         PolicyMap policies = new PolicyMap();
-        policies.setPolicyEntries(List.of(keepsLastMessage(Topics.RANKING), keepsLastMessage(Topics.PRESENCE)));
+        // each space (tenant) has its own pair of topics, under the main space's names (Topics.ranking(space))
+        policies.setPolicyEntries(List.of(keepsLastMessage(Topics.RANKING), keepsLastMessage(Topics.PRESENCE),
+                keepsLastMessage(Topics.RANKING + ".>"), keepsLastMessage(Topics.PRESENCE + ".>")));
         PolicyEntry others = new PolicyEntry();
         others.setTopic(">");
         limitsBacklog(others);

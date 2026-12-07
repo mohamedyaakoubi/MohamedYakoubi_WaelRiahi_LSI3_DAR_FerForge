@@ -203,7 +203,8 @@ class GatewayApiTest {
         f.reviewer("rev-7", "team-04");
         write();
         service.enrollment = new EnrollResult(true, "rev-7", "");
-        assertEquals(Map.of("accepted", true, "reason", "", "judgeId", "rev-7", "ownTeam", "team-04", "serverPublicKey", "server-key"),
+        assertEquals(Map.of("accepted", true, "reason", "", "judgeId", "rev-7", "ownTeam", "team-04", "serverPublicKey", "server-key",
+                "spaceId", "main"),
                 json(post("/api/enroll", enrollment())));
         service.enrollment = new EnrollResult(true, "judge-without-team", "");
         assertEquals("", json(post("/api/enroll", enrollment())).get("ownTeam"));
@@ -218,7 +219,7 @@ class GatewayApiTest {
         service.failure = null;
         service.enrollments.set(0);
         for (int i = 0; i < EnrollGuard.PER_ADDRESS_PER_MINUTE; i++) {
-            assertEquals(Map.of("accepted", false, "reason", "unknown or used code", "judgeId", "", "ownTeam", "", "serverPublicKey", ""),
+            assertEquals(Map.of("accepted", false, "reason", "unknown or used code", "judgeId", "", "ownTeam", "", "serverPublicKey", "", "spaceId", ""),
                     json(post("/api/enroll", enrollment())));
         }
         error(429, "wrong codes", post("/api/enroll", enrollment()));

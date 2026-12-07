@@ -23,7 +23,13 @@ public interface OrganizerService extends Remote {
 
     String JNDI_NAME = "FerForge.OrganizerService";
 
+    /**
+     * Binds the organizer's key to a space: the server owner's bootstrap code opens the main space,
+     * and the one-time code made by {@code create-space} opens the space it was made for. The answer
+     * names the space.
+     */
     EnrollResult enrollOrganizer(String bootstrapCode, String publicKeyBase64) throws RemoteException;
 
-    CommandResult run(SignedCommand command) throws RemoteException;
+    /** A command of the space's own organizer; another space's key is refused. */
+    CommandResult run(String spaceId, SignedCommand command) throws RemoteException;
 }

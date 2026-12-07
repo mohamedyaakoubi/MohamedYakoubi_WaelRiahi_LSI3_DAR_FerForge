@@ -106,7 +106,7 @@ class JudgeClientTest {
         server.forgeReceipts = true;
         assertFalse(client.send("team-a", Map.of("idea", 20), Feedback.none()).receiptVerified());
         server.forgeReceipts = false;
-        Receipt real = server.submit(client.sign("team-b", Map.of("idea", 20), Feedback.none()));
+        Receipt real = server.submit("main", client.sign("team-b", Map.of("idea", 20), Feedback.none()));
         assertTrue(client.verifies(real, real.scoreId()));
         assertFalse(client.verifies(real, "another-id"));
     }

@@ -12,6 +12,8 @@ import { mountThemeSwitch } from "./theme";
 import { mountAudit } from "./ui-audit";
 import { mountRanking } from "./ui-ranking";
 import { mountReview } from "./ui-review";
+import { loadIdentity } from "./store";
+import { MAIN, setSpace, spaceFromAddress, spaceId } from "./space";
 
 const SECTIONS = ["ranking", "audit", "review"] as const;
 type Section = (typeof SECTIONS)[number];
@@ -23,6 +25,16 @@ function currentSection(): Section {
 
 async function start(): Promise<void> {
   mountThemeSwitch(byId("theme-switch"));
+
+  // The space shown: the one the address names, else the one this browser enrolled in, else main.
+  const enrolled = await loadIdentity().catch(() => undefined);
+  setSpace(spaceFromAddress(window.location.search) ?? enrolled?.spaceId ?? MAIN);
+  if (spaceId() !== MAIN) {
+    const line = document.createElement("p");
+    line.className = "muted small space-line";
+    line.textContent = `Space: ${spaceId()}`;
+    byId("main").prepend(line);
+  }
 
   const round = new RoundStore();
   const audit = mountAudit();

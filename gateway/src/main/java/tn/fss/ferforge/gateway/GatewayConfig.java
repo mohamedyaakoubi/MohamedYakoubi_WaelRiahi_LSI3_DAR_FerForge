@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
  */
 record GatewayConfig(String bindHost, int port, String serverHost, int registryPort, int brokerPort, Path record,
                      Path comments, Path digests, Cors cors, Set<String> trustedProxies, Optional<Path> webDir,
-                     Optional<AnchorSource> anchors) {
+                     Optional<AnchorSource> anchors, Optional<Path> spacesDir) {
 
     /** The ledger topic to compare the record with, and this event's name in the anchors. */
     record AnchorSource(String topic, String event) {}
@@ -29,6 +29,7 @@ record GatewayConfig(String bindHost, int port, String serverHost, int registryP
             }
         }
         String web = env.getOrDefault("FERFORGE_WEB_DIR", "").strip();
+        String spaces = env.getOrDefault("FERFORGE_SPACES_DIR", "").strip();
         String topic = env.getOrDefault("FERFORGE_HEDERA_TOPIC", "").strip();
         String event = env.getOrDefault("FERFORGE_ANCHOR_EVENT", "").strip();
         if (topic.isEmpty() != event.isEmpty() || !topic.isEmpty() && !TOPIC.matcher(topic).matches()) {
@@ -46,7 +47,9 @@ record GatewayConfig(String bindHost, int port, String serverHost, int registryP
                 Cors.parse(env.get("FERFORGE_ALLOWED_ORIGINS")),
                 trusted,
                 web.isEmpty() ? Optional.empty() : Optional.of(Path.of(web)),
-                topic.isEmpty() ? Optional.empty() : Optional.of(new AnchorSource(topic, event)));
+                topic.isEmpty() ? Optional.empty() : Optional.of(new AnchorSource(topic, event)),
+                // the other spaces' records (tenants): a folder holding records and comments only, never a key
+                spaces.isEmpty() ? Optional.empty() : Optional.of(Path.of(spaces)));
     }
 
     private static int port(Map<String, String> env, String name, int usual) {

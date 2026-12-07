@@ -76,6 +76,15 @@ public final class ClientIdentity {
         return Optional.ofNullable(properties.getProperty(name));
     }
 
+    /** The space (tenant) this identity enrolled in; the main space until an enrollment names another. */
+    public String spaceId() {
+        return tn.fss.ferforge.common.space.SpaceIds.orMain(value("space").orElse(null));
+    }
+
+    public void rememberSpace(String spaceId) throws IOException {
+        remember("space", tn.fss.ferforge.common.space.SpaceIds.orMain(spaceId));
+    }
+
     public PrivateKey privateKey() {
         return privateKey;
     }

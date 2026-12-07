@@ -44,11 +44,14 @@ final class OrganizerCommands {
     private final Digests digests;
     private final Clock clock;
     private final RecordWriter record;
+    private final SpaceRegistry spaces; // null except in the main space
+    private final java.security.SecureRandom random = new java.security.SecureRandom();
     private long lastSeq;
     private LastCommand lastCommand;
 
     OrganizerCommands(Enrollment enrollment, EventState state, Scoring scoring, Ranking ranking, RankingChoices choices,
-                      Digests digests, Clock clock, RecordWriter record) {
+                      Digests digests, Clock clock, RecordWriter record, SpaceRegistry spaces) {
+        this.spaces = spaces;
         this.enrollment = enrollment;
         this.state = state;
         this.scoring = scoring;
@@ -97,6 +100,7 @@ final class OrganizerCommands {
             result = switch (command.name()) {
                 case "create-event" -> createEvent(args, command.seq());
                 case "end-event" -> endEvent(args, command.seq());
+                case "create-space" -> createSpace(args, command.seq());
                 case "issue-codes" -> issueCodes(args, command.seq());
                 case "revoke-code" -> revokeCode(args, command.seq());
                 case "set-on-time" -> setOnTime(args, command.seq());
@@ -152,6 +156,30 @@ final class OrganizerCommands {
         Grid grid = Grids.fromMap((Map<String, Object>) args.get("grid"));
         state.create(Map.of("seq", seq, "eventId", eventId, "title", title, "teams", clean, "grid", Grids.toMap(grid)));
         return CommandResult.done("event " + eventId + " created with " + clean.size() + " teams", Map.of());
+    }
+
+    /**
+     * The server owner gives another organizer a space of their own (a tenant). Only the main space's
+     * organizer can. The record keeps the space and the fingerprint of the one-time organizer code;
+     * the code is answered once and never stored.
+     */
+    private CommandResult createSpace(Map<String, Object> args, long seq) {
+        if (spaces == null) {
+            throw new Refusal("only the server owner's space can create spaces");
+        }
+        if (!(args.get("spaceId") instanceof String spaceId) || !tn.fss.ferforge.common.space.SpaceIds.valid(spaceId)) {
+            throw new Refusal("space id must be 1 to 20 lower-case letters, digits or -, not starting or ending with -");
+        }
+        if (tn.fss.ferforge.common.space.SpaceIds.MAIN.equals(spaceId) || spaces.exists(spaceId)) {
+            throw new Refusal("the space " + spaceId + " exists already");
+        }
+        String title = text(args.get("title"), "title", 120);
+        String code = Codes.newCode(random);
+        String hash = Codes.hash(code);
+        record.append("space-created", Map.of("seq", seq, "spaceId", spaceId, "title", title, "organizerCodeHash", hash));
+        spaces.open(spaceId, title, hash);
+        return CommandResult.done("space " + spaceId + " created; its organizer code is shown only now",
+                Map.of("spaceId", spaceId, "organizerCode", code));
     }
 
     private CommandResult endEvent(Map<String, Object> args, long seq) {
@@ -358,6 +386,9 @@ final class OrganizerCommands {
         data.put("teams", String.valueOf(event == null ? 0 : event.teams().size()));
         if (event != null) { // the console lists them by name (design F17)
             event.teams().forEach((id, team) -> data.put("team:" + id, team.name()));
+        }
+        if (spaces != null) { // the owner's console lists the spaces it created
+            spaces.titles().forEach((id, title) -> data.put("space:" + id, title));
         }
         data.put("codesIssued", String.valueOf(enrollment.codesIssued()));
         data.put("judgesEnrolled", String.valueOf(enrollment.judges().size()));

@@ -82,22 +82,22 @@ class WalkingSkeletonTest {
                 assertTrue(organizerService.enrollOrganizer(ORGANIZER_CODE, Ed25519Keys.encodePublic(organizer.getPublic())).accepted());
                 Map<String, Object> grid = CanonicalJson.read(Files.readString(Path.of("..", "grids", "peer-review-dar-2026.json"),
                         StandardCharsets.UTF_8));
-                CommandResult created = organizerService.run(CommandPayload.sign(organizer.getPrivate(), "create-event",
+                CommandResult created = organizerService.run("main", CommandPayload.sign(organizer.getPrivate(), "create-event",
                         Map.of("eventId", "dar-2026", "title", "DAR peer review", "grid", grid, "teams",
                                 List.of(Map.of("id", "team-a", "name", "Team A"), Map.of("id", "team-b", "name", "Team B"))), 1));
                 assertTrue(created.ok(), created.message());
-                CommandResult codes = organizerService.run(CommandPayload.sign(organizer.getPrivate(), "issue-codes",
+                CommandResult codes = organizerService.run("main", CommandPayload.sign(organizer.getPrivate(), "issue-codes",
                         Map.of("judges", List.of(Map.of("judgeId", "rev-1", "ownTeam", "team-b"))), 2));
-                assertTrue(organizerService.run(CommandPayload.sign(organizer.getPrivate(), "open-round",
+                assertTrue(organizerService.run("main", CommandPayload.sign(organizer.getPrivate(), "open-round",
                         Map.of("roundId", "R1", "durationSeconds", 600), 3)).ok());
 
                 KeyPair reviewer = Ed25519Keys.generate();
                 assertTrue(scoreService.enroll(codes.data().get("rev-1"), Ed25519Keys.encodePublic(reviewer.getPublic())).accepted());
-                RoundView round = scoreService.currentRound();
+                RoundView round = scoreService.currentRound("main");
                 assertTrue(round.open());
                 assertEquals("dar-2026-peer-review", round.grid().id());
                 assertEquals(CheckAnswer.off("the AI helper is not set up on this server"),
-                        aiService.checkComment(CheckPayload.sign(reviewer.getPrivate(), "rev-1", "a",
+                        aiService.checkComment("main", CheckPayload.sign(reviewer.getPrivate(), "rev-1", "a",
                                 round.grid().criteria().get(0).id(), 0, "Weak.", round.nonce())), "the AI is optional: all below works without it");
 
                 Map<String, Integer> marks = new HashMap<>();
@@ -111,7 +111,7 @@ class WalkingSkeletonTest {
                         "The video could explain the audit tool more slowly.", Map.of());
                 var evaluation = ScorePayload.sign(reviewer.getPrivate(), UUID.randomUUID().toString(), round.roundId(),
                         "team-a", "rev-1", marks, words, round.nonce());
-                Receipt receipt = scoreService.submit(evaluation);
+                Receipt receipt = scoreService.submit("main", evaluation);
                 assertTrue(receipt.accepted(), receipt.reason());
                 assertTrue(Ed25519Keys.verify(round.serverPublicKey(),
                         Receipt.signedBytes(evaluation.scoreId(), receipt.position(), receipt.recordHash()), receipt.serverSignature()));

@@ -61,8 +61,8 @@ final class ServerLink {
     private final AtomicReference<ScoreService> service = new AtomicReference<>();
     private final AiLookup aiLookup;
     private final AtomicReference<AiService> ai = new AtomicReference<>();
-    private RoundView round;
-    private long roundAtNanos;
+    /** Each space's round view and when it was fetched; one entry per space the pages asked for. */
+    private final java.util.Map<String, Object[]> rounds = new java.util.HashMap<>();
 
     ServerLink(Lookup lookup, Duration limit, LongSupplier nanos) {
         this(lookup, () -> {
@@ -77,16 +77,16 @@ final class ServerLink {
         this.nanos = nanos;
     }
 
-    RoundView round() throws Unavailable {
+    RoundView round(String spaceId) throws Unavailable {
         synchronized (this) {
-            if (round != null && nanos.getAsLong() - roundAtNanos < ROUND_KEPT_NANOS) {
-                return round;
+            Object[] kept = rounds.get(spaceId);
+            if (kept != null && nanos.getAsLong() - (long) kept[1] < ROUND_KEPT_NANOS) {
+                return (RoundView) kept[0];
             }
         }
-        RoundView view = call(service, lookup::lookUp, ScoreService::currentRound);
+        RoundView view = call(service, lookup::lookUp, s -> s.currentRound(spaceId));
         synchronized (this) {
-            round = view;
-            roundAtNanos = nanos.getAsLong();
+            rounds.put(spaceId, new Object[] {view, nanos.getAsLong()});
         }
         return view;
     }
@@ -95,17 +95,17 @@ final class ServerLink {
         return call(service, lookup::lookUp, s -> s.enroll(code, publicKey));
     }
 
-    Receipt submit(SignedScore score) throws Unavailable {
-        Receipt receipt = call(service, lookup::lookUp, s -> s.submit(score));
+    Receipt submit(String spaceId, SignedScore score) throws Unavailable {
+        Receipt receipt = call(service, lookup::lookUp, s -> s.submit(spaceId, score));
         synchronized (this) {
-            round = null; // a refusal may mean the round changed: the next view is fresh
+            rounds.remove(spaceId); // a refusal may mean the round changed: the next view is fresh
         }
         return receipt;
     }
 
     /** A reviewer's signed comment check, passed on unchanged; the browser asks again until it is ready. */
-    CheckAnswer checkComment(CheckRequest request) throws Unavailable {
-        return call(ai, aiLookup::lookUp, s -> s.checkComment(request));
+    CheckAnswer checkComment(String spaceId, CheckRequest request) throws Unavailable {
+        return call(ai, aiLookup::lookUp, s -> s.checkComment(spaceId, request));
     }
 
     @FunctionalInterface

@@ -1,5 +1,6 @@
 package tn.fss.ferforge.gateway;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Hashtable;
 import java.util.Map;
@@ -12,6 +13,7 @@ import javax.naming.Context;
 import javax.naming.InitialContext;
 import tn.fss.ferforge.audit.MirrorNode;
 import tn.fss.ferforge.common.rmi.AiService;
+import tn.fss.ferforge.common.space.SpaceIds;
 import tn.fss.ferforge.common.rmi.ScoreService;
 import tn.fss.ferforge.common.security.SerialFilters;
 import tn.fss.ferforge.messaging.BrokerUrls;
@@ -31,32 +33,49 @@ public final class FerForgeGateway implements AutoCloseable {
 
     private final GatewayServer web;
     private final ScheduledExecutorService background = Executors.newScheduledThreadPool(2, Thread.ofPlatform().daemon().factory());
-    private final LiveHub hub;
-    private volatile EventSubscriber subscriber;
+    private final java.util.List<EventSubscriber> subscribers = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final GatewayConfig config;
+    private final LongSupplier nanos;
 
     FerForgeGateway(GatewayConfig config) throws Exception {
         SerialFilters.installJvmFilter(); // answers over RMI are serialized objects (threat model T1)
-        LongSupplier nanos = System::nanoTime;
-        RankingFeed feed = new RankingFeed();
-        hub = new LiveHub(feed, nanos);
-        RecordView record = new RecordView(config.record(), config.comments(), config.digests(), nanos);
+        this.config = config;
+        this.nanos = System::nanoTime;
         ServerLink server = new ServerLink(() -> (ScoreService) lookUp(config.serverHost(), config.registryPort(), ScoreService.JNDI_NAME),
                 () -> (AiService) lookUp(config.serverHost(), config.registryPort(), AiService.JNDI_NAME), CALL_LIMIT, nanos);
+        GatewaySpaces.Space main = space(SpaceIds.MAIN, config.record(), config.comments(), config.digests());
+        // other spaces (tenants) open the first time a page asks for them: each in its own folder of the spaces folder
+        GatewaySpaces spaces = new GatewaySpaces(main, config.spacesDir(), id -> {
+            Path dir = config.spacesDir().orElseThrow().resolve(id);
+            return space(id, dir.resolve("journal.jsonl"), dir.resolve("feedback.jsonl"), dir.resolve("digests.jsonl"));
+        });
+        GatewayApi api = new GatewayApi(spaces, server, config.cors(), nanos);
+        web = new GatewayServer(config.bindHost(), config.port(), api, id -> spaces.get(id).map(GatewaySpaces.Space::hub),
+                config.cors(), config.trustedProxies(), config.webDir());
+    }
+
+    /** One space's view, feed, hub and anchors; its ranking topic is followed from now on. */
+    private GatewaySpaces.Space space(String id, Path record, Path comments, Path digests) {
+        RankingFeed feed = new RankingFeed();
+        LiveHub hub = new LiveHub(feed, nanos);
+        RecordView view = new RecordView(record, comments, digests, nanos);
         Supplier<Map<String, Object>> anchors = AnchorStatus::off;
         if (config.anchors().isPresent()) {
-            AnchorStatus status = new AnchorStatus(MirrorNode.testnet(), config.anchors().get(), record);
+            GatewayConfig.AnchorSource source = config.anchors().get();
+            AnchorStatus status = new AnchorStatus(MirrorNode.testnet(),
+                    new GatewayConfig.AnchorSource(source.topic(), SpaceIds.eventName(source.event(), id)), view);
             background.scheduleWithFixedDelay(status::refresh, 0, ANCHOR_SECONDS, TimeUnit.SECONDS);
             anchors = status::current;
         }
-        GatewayApi api = new GatewayApi(feed, record, server, config.cors(), anchors, nanos);
-        web = new GatewayServer(config.bindHost(), config.port(), api, hub, config.cors(), config.trustedProxies(), config.webDir());
-        // on a thread of its own: the reconnecting transport waits here until the broker answers
-        background.execute(() -> subscribe(BrokerUrls.reconnecting(config.serverHost(), config.brokerPort()), feed));
+        // on a thread of its own: the reconnecting transport waits there until the broker answers
+        String brokerUrl = BrokerUrls.reconnecting(config.serverHost(), config.brokerPort());
+        background.execute(() -> subscribe(brokerUrl, Topics.ranking(id), feed, hub));
+        return new GatewaySpaces.Space(id, feed, view, anchors, hub);
     }
 
-    private void subscribe(String brokerUrl, RankingFeed feed) {
+    private void subscribe(String brokerUrl, String topic, RankingFeed feed, LiveHub hub) {
         try {
-            subscriber = new EventSubscriber(brokerUrl, Topics.RANKING, json -> feed.accept(json).ifPresent(hub::publish),
+            subscribers.add(new EventSubscriber(brokerUrl, topic, json -> feed.accept(json).ifPresent(hub::publish),
                     new EventSubscriber.ConnectionWatcher() {
                         @Override
                         public void interrupted() {
@@ -67,12 +86,12 @@ public final class FerForgeGateway implements AutoCloseable {
                         public void resumed() {
                             hub.status(true);
                         }
-                    });
+                    }));
             hub.status(true);
         } catch (Exception e) {
             System.err.println("the ranking subscription could not start: " + e.getClass().getSimpleName());
             if (!background.isShutdown()) {
-                background.schedule(() -> subscribe(brokerUrl, feed), 5, TimeUnit.SECONDS);
+                background.schedule(() -> subscribe(brokerUrl, topic, feed, hub), 5, TimeUnit.SECONDS);
             }
         }
     }
@@ -97,7 +116,7 @@ public final class FerForgeGateway implements AutoCloseable {
     public void close() throws Exception {
         background.shutdownNow();
         web.close();
-        if (subscriber != null) {
+        for (EventSubscriber subscriber : subscribers) {
             subscriber.close();
         }
     }

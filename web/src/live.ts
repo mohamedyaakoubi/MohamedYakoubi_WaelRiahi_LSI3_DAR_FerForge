@@ -1,4 +1,5 @@
 // Live ranking: message parsing, ordering and reconnection rules (no DOM here).
+import { withSpace } from "./space";
 
 export type RankingRow = {
   teamId: string;
@@ -99,7 +100,7 @@ export function wsUrl(
   location: { protocol: string; host: string },
   after: number,
 ): string {
-  const query = `/live?after=${Math.trunc(after)}`;
+  const query = withSpace(`/live?after=${Math.trunc(after)}`);
   if (gateway === "") {
     const scheme = location.protocol === "https:" ? "wss" : "ws";
     return `${scheme}://${location.host}${query}`;

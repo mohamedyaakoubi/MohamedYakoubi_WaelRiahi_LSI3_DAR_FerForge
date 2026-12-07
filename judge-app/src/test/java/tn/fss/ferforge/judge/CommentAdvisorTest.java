@@ -23,7 +23,7 @@ class CommentAdvisorTest {
     private final Deque<CheckAnswer> answers = new ArrayDeque<>();
     private final List<CheckRequest> sent = new ArrayList<>();
     private final List<Long> pauses = new ArrayList<>();
-    private final CommentAdvisor advisor = new CommentAdvisor(() -> request -> {
+    private final CommentAdvisor advisor = new CommentAdvisor(() -> (space, request) -> {
         sent.add(request);
         return answers.isEmpty() ? CheckAnswer.working() : answers.pop();
     }, identity, pauses::add);

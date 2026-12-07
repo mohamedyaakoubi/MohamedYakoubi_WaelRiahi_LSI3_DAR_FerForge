@@ -25,6 +25,7 @@ import tn.fss.ferforge.messaging.BrokerUrls;
 import tn.fss.ferforge.messaging.EventSubscriber;
 import tn.fss.ferforge.messaging.RankingEvent;
 import tn.fss.ferforge.messaging.Topics;
+import tn.fss.ferforge.common.space.SpaceIds;
 
 /**
  * The room's big screen (design F19): a JMS subscriber to the ranking topic that redraws on each
@@ -37,7 +38,10 @@ public final class ProjectorApp extends Application {
     /** One line of the table, ready to show. */
     record Line(String rank, String team, String average, String evaluations) {}
 
-    private final RankingBoard board = new RankingBoard();
+    private volatile RankingBoard board = new RankingBoard();
+    private final javafx.scene.control.TextField serverField = new javafx.scene.control.TextField();
+    private final javafx.scene.control.TextField spaceField = new javafx.scene.control.TextField();
+    private HBox connectBar;
     private final TableView<Line> table = new TableView<>();
     private final Label header = new Label("Fer forgé: live ranking");
     private final Label round = new Label();
@@ -50,8 +54,16 @@ public final class ProjectorApp extends Application {
     @Override
     public void start(Stage stage) {
         SerialFilters.installJvmFilter();
-        String broker = System.getenv().getOrDefault("FERFORGE_BROKER",
-                BrokerUrls.reconnecting(System.getenv().getOrDefault("FERFORGE_HOST", "localhost"), BrokerUrls.PORT));
+        // the room PC types the server's address and the organizer's space once; both are remembered
+        java.util.Properties saved = ProjectorSettings.load();
+        serverField.setText(System.getenv().getOrDefault("FERFORGE_HOST", saved.getProperty("server", "")));
+        serverField.setPromptText("server address, for example ferforge-1");
+        spaceField.setText(System.getenv().getOrDefault("FERFORGE_SPACE", saved.getProperty("space", SpaceIds.MAIN)));
+        spaceField.setPromptText("space, from the organizer");
+        javafx.scene.control.Button show = new javafx.scene.control.Button("Show the ranking");
+        show.setOnAction(e -> connect());
+        connectBar = new HBox(8, new Label("Server"), serverField, new Label("Space"), spaceField, show);
+        connectBar.setAlignment(Pos.CENTER_LEFT);
 
         header.getStyleClass().add("projector-title");
         round.getStyleClass().add("projector-round");
@@ -76,26 +88,51 @@ public final class ProjectorApp extends Application {
         top.setAlignment(Pos.BASELINE_LEFT);
         HBox bottom = new HBox(16, footer, gap, rule);
         bottom.setAlignment(Pos.CENTER_LEFT);
-        VBox root = new VBox(18, top, table, bottom);
+        VBox root = new VBox(18, connectBar, top, table, bottom);
+        connectBar.managedProperty().bind(connectBar.visibleProperty());
+        header.setOnMouseClicked(e -> connectBar.setVisible(true)); // a click on the title brings the bar back
         root.setPadding(new Insets(28, 36, 24, 36));
         Scene scene = new Scene(root, 1280, 720);
         Look.install(scene, false); // light only: projectors wash dark themes out
         redraw();
 
-        // connecting can wait for the broker, so it never runs on the screen thread
-        Thread connect = new Thread(() -> subscribe(broker), "projector-connect");
-        connect.setDaemon(true);
-        connect.start();
+        if (!serverField.getText().isBlank()) {
+            connect(); // the address is known (typed before, or given by the environment)
+        }
 
         stage.setTitle("Fer forgé: projector");
         stage.setScene(scene);
         stage.show();
     }
 
-    private void subscribe(String broker) {
+    /** Shows the ranking of the space typed, on the server typed; a new choice replaces the old one. */
+    private void connect() {
+        String server = serverField.getText().trim();
+        String space = SpaceIds.orMain(spaceField.getText().trim().toLowerCase(java.util.Locale.ROOT));
+        if (server.isEmpty() || !SpaceIds.valid(space)) {
+            Look.setChip(footer, "Type the server's address and the space the organizer gave you", Tone.WARN);
+            return;
+        }
+        ProjectorSettings.save(server, space);
+        connectBar.setVisible(false);
+        String broker = System.getenv().getOrDefault("FERFORGE_BROKER", BrokerUrls.reconnecting(server, BrokerUrls.PORT));
+        // connecting can wait for the broker, so it never runs on the screen thread
+        Thread connect = new Thread(() -> subscribe(broker, space), "projector-connect");
+        connect.setDaemon(true);
+        connect.start();
+    }
+
+    private synchronized void subscribe(String broker, String space) {
         try {
-            subscriber = new EventSubscriber(broker, Topics.RANKING, json -> {
-                if (board.apply(RankingEvent.fromJson(json))) {
+            EventSubscriber old = subscriber;
+            if (old != null) {
+                old.close();
+            }
+            RankingBoard fresh = new RankingBoard();
+            board = fresh;
+            Platform.runLater(this::redraw);
+            subscriber = new EventSubscriber(broker, Topics.ranking(space), json -> {
+                if (fresh.apply(RankingEvent.fromJson(json))) {
                     Platform.runLater(() -> {
                         lastUpdate = LocalTime.now();
                         redraw();

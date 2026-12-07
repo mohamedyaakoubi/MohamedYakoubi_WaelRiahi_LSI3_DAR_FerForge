@@ -54,7 +54,7 @@ public final class HeartbeatSender implements AutoCloseable {
         }
         long seq = Math.max(lastSeq + 1, wallClock.getAsLong());
         lastSeq = seq;
-        byte[] packet = Heartbeat.sign(identity.privateKey(), judgeId.get(), seq).toPacket();
+        byte[] packet = Heartbeat.sign(identity.privateKey(), identity.spaceId(), judgeId.get(), seq).toPacket();
         try {
             socket.send(new DatagramPacket(packet, packet.length, server));
             return true;

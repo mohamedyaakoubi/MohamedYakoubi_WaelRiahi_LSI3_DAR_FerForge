@@ -101,7 +101,8 @@ public final class JudgeApp extends Application {
             background(() -> {
                 var result = s.client.enroll(typed);
                 Platform.runLater(() -> {
-                    status.setText(result.accepted() ? "Enrolled as " + result.judgeId() : "Refused: " + result.reason());
+                    status.setText(result.accepted() ? "Enrolled as " + result.judgeId() + " in space " + result.spaceId()
+                            : "Refused: " + result.reason());
                     code.clear();
                     tick();
                 });
@@ -361,7 +362,7 @@ public final class JudgeApp extends Application {
         warning.setText(round == null ? "" : JudgeStatus.warning(outbox.entries(), round.roundId(), open, left,
                 s == null ? "" : s.delivery.problem()));
         chip(connectionChip, JudgeStatus.connectionChip(s != null, connectedHost));
-        chip(enrollmentChip, JudgeStatus.enrollmentChip(identity.id()));
+        chip(enrollmentChip, JudgeStatus.enrollmentChip(identity.id(), identity.spaceId()));
         chip(roundChip, JudgeStatus.roundChip(s != null && round != null, round == null ? "" : round.roundId(), open));
     }
 

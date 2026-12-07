@@ -13,6 +13,8 @@ export type Identity = {
   ownTeam: string;
   serverPublicKey: string;
   keyPair: CryptoKeyPair;
+  /** The space (tenant) the code belonged to; missing in identities saved before spaces: the main space. */
+  spaceId?: string;
 };
 
 export type OutboxItem = {

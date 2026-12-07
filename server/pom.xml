@@ -26,6 +26,13 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <!-- the spaces test checks each space's record with the real audit tool -->
+            <groupId>tn.fss.ferforge</groupId>
+            <artifactId>ferforge-audit-tool</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>org.apache.activemq</groupId>
             <artifactId>activemq-broker</artifactId>
         </dependency>

@@ -40,7 +40,7 @@ class ConsoleConnectionTest {
         }
 
         @Override
-        public CommandResult run(SignedCommand command) throws ConnectException {
+        public CommandResult run(String space, SignedCommand command) throws ConnectException {
             if (!up) {
                 throw new ConnectException("connection refused");
             }

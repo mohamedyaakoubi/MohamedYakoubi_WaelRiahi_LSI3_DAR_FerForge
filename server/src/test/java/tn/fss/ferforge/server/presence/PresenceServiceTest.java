@@ -59,7 +59,7 @@ class PresenceServiceTest {
 
     private PresenceService start(BlockingQueue<PresenceEvent> published, Runnable onPublish) throws Exception {
         return PresenceService.start(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
-                id -> Optional.ofNullable(keys.get(id)), () -> Set.of("rev-1", "rev-2"), Clock.SYSTEM, Duration.ofMillis(100),
+                who -> Optional.ofNullable(keys.get(who.substring(who.indexOf('/') + 1))), () -> Set.of("main/rev-1", "main/rev-2"), Clock.SYSTEM, Duration.ofMillis(100),
                 event -> {
                     onPublish.run();
                     published.add(event);
@@ -71,7 +71,7 @@ class PresenceServiceTest {
         BlockingQueue<PresenceEvent> published = new LinkedBlockingQueue<>();
         try (PresenceService service = start(published, () -> { }); DatagramSocket laptop = new DatagramSocket()) {
             PresenceEvent first = published.poll(5, TimeUnit.SECONDS);
-            assertEquals(List.of(new PresenceEvent.Judge("rev-1", false, -1), new PresenceEvent.Judge("rev-2", false, -1)),
+            assertEquals(List.of(new PresenceEvent.Judge("main/rev-1", false, -1), new PresenceEvent.Judge("main/rev-2", false, -1)),
                     first.judges(), "everyone enrolled is listed, even before a heartbeat");
             byte[] packet = Heartbeat.sign(rev1.getPrivate(), "rev-1", System.currentTimeMillis()).toPacket();
             laptop.send(new DatagramPacket(packet, packet.length, InetAddress.getLoopbackAddress(), service.port()));
@@ -81,7 +81,7 @@ class PresenceServiceTest {
                 seen = published.poll(1, TimeUnit.SECONDS);
             }
             assertTrue(seen != null && seen.judges().get(0).online());
-            assertEquals("rev-1", seen.judges().get(0).judgeId(), "online judges come first");
+            assertEquals("main/rev-1", seen.judges().get(0).judgeId(), "online judges come first");
         }
     }
 

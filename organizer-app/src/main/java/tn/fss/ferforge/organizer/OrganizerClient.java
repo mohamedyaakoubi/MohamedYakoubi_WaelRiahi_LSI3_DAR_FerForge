@@ -46,14 +46,23 @@ public final class OrganizerClient {
     }
 
     public EnrollResult enroll(String bootstrapCode) throws Exception {
-        return service.enrollOrganizer(bootstrapCode, identity.publicKeyBase64());
+        EnrollResult result = service.enrollOrganizer(bootstrapCode, identity.publicKeyBase64());
+        if (result.accepted()) {
+            identity.rememberSpace(result.spaceId()); // the code opened this space; every command names it
+        }
+        return result;
+    }
+
+    /** The space this organizer runs: "main" for the server owner. */
+    public String spaceId() {
+        return identity.spaceId();
     }
 
     public CommandResult command(String name, Map<String, Object> args) throws Exception {
         synchronized (identity) { // numbered and sent in the same order, whatever the threads
             long seq = nextSeq(identity.value("lastSeq").map(Long::parseLong).orElse(0L), System.currentTimeMillis());
             identity.remember("lastSeq", String.valueOf(seq)); // kept before sending: a number is never sent twice
-            return service.run(CommandPayload.sign(identity.privateKey(), name, args, seq));
+            return service.run(identity.spaceId(), CommandPayload.sign(identity.privateKey(), name, args, seq));
         }
     }
 

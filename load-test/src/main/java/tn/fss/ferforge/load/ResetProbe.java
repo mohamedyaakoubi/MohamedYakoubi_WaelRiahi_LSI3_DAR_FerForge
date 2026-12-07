@@ -49,7 +49,7 @@ final class ResetProbe {
                 if (service == null) {
                     service = JudgeClient.lookUp(host, 1099);
                 }
-                service.currentRound();
+                service.currentRound(tn.fss.ferforge.common.space.SpaceIds.MAIN);
                 outcome = "ok";
             } catch (Exception e) {
                 service = null; // look it up again next time

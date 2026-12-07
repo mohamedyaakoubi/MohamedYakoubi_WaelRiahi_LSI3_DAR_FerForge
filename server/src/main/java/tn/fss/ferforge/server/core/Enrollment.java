@@ -66,6 +66,16 @@ final class Enrollment {
         return new EnrollResult(true, "organizer", "");
     }
 
+    /** Whether this space issued the code (used or not): routes a judge's enrollment to its space. */
+    boolean issued(String code) {
+        return code != null && codes.containsKey(Codes.hash(code));
+    }
+
+    /** Whether the code is this space's organizer code: routes an organizer's enrollment to its space. */
+    boolean organizerCode(String code) {
+        return code != null && organizerCodeHash != null && Codes.sameHash(organizerCodeHash, Codes.hash(code));
+    }
+
     EnrollResult enrollJudge(String code, String publicKey, String host) {
         if (tooManyFailures(host)) {
             return new EnrollResult(false, "", "too many failed attempts; wait a minute");

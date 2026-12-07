@@ -30,7 +30,13 @@ final class JudgeStatus {
     }
 
     static Chip enrollmentChip(Optional<String> judgeId) {
-        return judgeId.map(id -> new Chip("Enrolled as " + id, Tone.OK)).orElse(new Chip("Not enrolled", Tone.WARN));
+        return enrollmentChip(judgeId, tn.fss.ferforge.common.space.SpaceIds.MAIN);
+    }
+
+    /** Names the organizer's space too, when it is not the server owner's. */
+    static Chip enrollmentChip(Optional<String> judgeId, String spaceId) {
+        String where = tn.fss.ferforge.common.space.SpaceIds.MAIN.equals(spaceId) ? "" : " in space " + spaceId;
+        return judgeId.map(id -> new Chip("Enrolled as " + id + where, Tone.OK)).orElse(new Chip("Not enrolled", Tone.WARN));
     }
 
     static Chip roundChip(boolean connected, String roundId, boolean open) {

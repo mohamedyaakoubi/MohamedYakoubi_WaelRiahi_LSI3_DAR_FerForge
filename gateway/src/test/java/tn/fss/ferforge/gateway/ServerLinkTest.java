@@ -32,18 +32,18 @@ class ServerLinkTest {
     }
 
     private static String refusal(ServerLink link) {
-        return assertThrows(ServerLink.Unavailable.class, link::round).getMessage();
+        return assertThrows(ServerLink.Unavailable.class, () -> link.round("main")).getMessage();
     }
 
     @Test
     void theRoundViewIsKeptForOneSecond() throws Exception {
         ServerLink link = link(LONG);
-        RoundView first = link.round();
+        RoundView first = link.round("main");
         now += ServerLink.ROUND_KEPT_NANOS - 1;
-        assertSame(first, link.round());
+        assertSame(first, link.round("main"));
         assertEquals(1, service.rounds.get());
         now += 1;
-        link.round();
+        link.round("main");
         assertEquals(2, service.rounds.get());
         assertEquals(1, lookups);
     }
@@ -51,22 +51,22 @@ class ServerLinkTest {
     @Test
     void aSubmissionMakesTheNextRoundViewFresh() throws Exception {
         ServerLink link = link(LONG);
-        link.round();
+        link.round("main");
         service.receipt = Receipt.rejected("s", "round closed");
-        assertSame(service.receipt, link.submit(null));
-        link.round();
+        assertSame(service.receipt, link.submit("main", null));
+        link.round("main");
         assertEquals(2, service.rounds.get());
     }
 
     @Test
     void afterAFailureTheServiceIsLookedUpAgain() throws Exception {
         ServerLink link = link(LONG);
-        link.round();
+        link.round("main");
         now += ServerLink.ROUND_KEPT_NANOS;
         service.failure = new ConnectException("secret-host refused");
         assertEquals("the score server cannot be reached; try again", refusal(link));
         service.failure = null;
-        link.round();
+        link.round("main");
         assertEquals(2, lookups);
     }
 
@@ -99,7 +99,7 @@ class ServerLinkTest {
         boolean back = false;
         while (!back && System.nanoTime() < end) {
             try {
-                link.round();
+                link.round("main");
                 back = true;
             } catch (ServerLink.Unavailable e) {
                 Thread.sleep(5);

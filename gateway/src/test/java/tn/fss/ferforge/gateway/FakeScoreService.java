@@ -24,7 +24,7 @@ final class FakeScoreService implements ScoreService {
     volatile SignedScore submitted;
 
     @Override
-    public RoundView currentRound() throws RemoteException {
+    public RoundView currentRound(String space) throws RemoteException {
         rounds.incrementAndGet();
         trouble();
         return new RoundView("R2", List.of(new TeamView("team-01", "Team 1")), open, 1234, "nonce", "server-key", null);
@@ -38,7 +38,7 @@ final class FakeScoreService implements ScoreService {
     }
 
     @Override
-    public Receipt submit(SignedScore score) throws RemoteException {
+    public Receipt submit(String space, SignedScore score) throws RemoteException {
         trouble();
         submitted = score;
         return receipt;

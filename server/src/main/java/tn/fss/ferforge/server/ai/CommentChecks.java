@@ -34,6 +34,7 @@ public final class CommentChecks {
     private final AiHelpers helpers; // null when no model is set up
     private final Executor workers;
     private final CallLimit calls;
+    private String userPrefix = ""; // "space/" outside the main space: judge ids repeat across spaces, the AI caps do not
     private final Set<String> working = new HashSet<>(); // judges with a check at work
     private final Map<String, CheckAnswer> answers = new LinkedHashMap<>() {
         @Override
@@ -53,6 +54,12 @@ public final class CommentChecks {
         this.helpers = helpers;
         this.workers = workers;
         this.calls = calls;
+    }
+
+    /** Counts this space's judges apart from another space's judges with the same ids in the AI caps. */
+    public CommentChecks inSpace(String spaceId) {
+        userPrefix = tn.fss.ferforge.common.space.SpaceIds.MAIN.equals(spaceId) ? "" : spaceId + "/";
+        return this;
     }
 
     public CheckAnswer check(CheckRequest r) {
@@ -105,7 +112,7 @@ public final class CommentChecks {
     private void finish(String id, CheckRequest r, Criterion criterion) {
         CheckAnswer answer = CheckAnswer.off("the AI helper failed");
         try {
-            AiHelpers.CommentCheck c = helpers.checkComment(id, r.judgeId(), criterion.label(), r.markTenths(), criterion.maxTenths(),
+            AiHelpers.CommentCheck c = helpers.checkComment(id, userPrefix + r.judgeId(), criterion.label(), r.markTenths(), criterion.maxTenths(),
                     r.comment());
             answer = c.available() ? CheckAnswer.ready(c.consistent(), c.reason()) : CheckAnswer.off(c.reason());
         } finally {

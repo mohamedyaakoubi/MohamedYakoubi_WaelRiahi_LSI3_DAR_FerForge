@@ -55,6 +55,34 @@ final class EventDraft {
         }
     }
 
+    /** A space id from its title: like an event id, at most 20 characters, never "main". */
+    static String spaceId(String title) {
+        String id = id(title);
+        if (id.length() > 20) {
+            id = id.substring(0, 20).replaceAll("-+$", "");
+        }
+        if (id.isEmpty() || tn.fss.ferforge.common.space.SpaceIds.MAIN.equals(id)) {
+            throw new IllegalArgumentException("type a title with letters or digits, other than main");
+        }
+        return id;
+    }
+
+    /** The text file the server owner gives a new organizer: what the code is for and what to do with it. */
+    static String organizerSheet(String spaceId, String title, String code, String server) {
+        String n = "\n";
+        return "Fer forge: your organizer space" + n + n
+                + "Space: " + title + " (" + spaceId + ")" + n
+                + "Server address: " + server + n
+                + "Organizer code (works once): " + code + n + n
+                + "1. Join the server's private network: open the Tailscale share link the server owner sent you," + n
+                + "   sign in with any Tailscale account and accept. Your judges and your room screen do the same." + n
+                + "2. Start the organizer console, type the server address and press Connect." + n
+                + "3. Paste the organizer code in the Bootstrap code field and press Enroll." + n
+                + "   Your console then runs this space only: your events, codes, judges and results." + n
+                + "4. Keep the .ferforge folder in your user folder: it holds your organizer key." + n + n
+                + "Students in a peer review need no app and no Tailscale: they use the public page with the codes you issue." + n;
+    }
+
     /** An id the server accepts: accents removed, spaces and signs turned into dashes, lower case. */
     static String id(String text) {
         String plain = Normalizer.normalize(text, Normalizer.Form.NFD).replaceAll("\\p{M}", "");

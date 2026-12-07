@@ -15,5 +15,5 @@ public interface AiService extends Remote {
     /** JNDI name under which the server binds this service. */
     String JNDI_NAME = "FerForge.AiService";
 
-    CheckAnswer checkComment(CheckRequest request) throws RemoteException;
+    CheckAnswer checkComment(String spaceId, CheckRequest request) throws RemoteException;
 }

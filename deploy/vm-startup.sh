@@ -140,6 +140,8 @@ CLOUDFLARED_IMAGE=cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7d
 RECORD_DIR="/var/lib/ferforge/$EVENT_FOLDER"
 if [ -n "$GATEWAY_IMAGE" ] && [ -n "$TUNNEL_TOKEN" ] && [ -f "$RECORD_DIR/journal.jsonl" ]; then
   touch "$RECORD_DIR/feedback.jsonl" "$RECORD_DIR/digests.jsonl"
+  # the other organizers' spaces (tenants): records and comments only, no key, read-only for the gateway
+  mkdir -p "$RECORD_DIR/spaces" && chown 10001 "$RECORD_DIR/spaces"
   docker network inspect ferforge-web >/dev/null 2>&1 || docker network create --subnet 172.30.0.0/24 ferforge-web >/dev/null
   docker pull -q "$GATEWAY_IMAGE" && docker pull -q "$CLOUDFLARED_IMAGE"
   docker rm -f ferforge-gateway ferforge-tunnel >/dev/null 2>&1 || true
@@ -148,6 +150,8 @@ if [ -n "$GATEWAY_IMAGE" ] && [ -n "$TUNNEL_TOKEN" ] && [ -f "$RECORD_DIR/journa
     -v "$RECORD_DIR/journal.jsonl:/record/journal.jsonl:ro" \
     -v "$RECORD_DIR/feedback.jsonl:/record/feedback.jsonl:ro" \
     -v "$RECORD_DIR/digests.jsonl:/record/digests.jsonl:ro" \
+    -v "$RECORD_DIR/spaces:/spaces:ro" \
+    -e FERFORGE_SPACES_DIR=/spaces \
     -e FERFORGE_HOST="$TS_IP" \
     -e FERFORGE_ALLOWED_ORIGINS="$ALLOWED_ORIGINS" \
     -e FERFORGE_TRUSTED_PROXIES=172.30.0.20 \

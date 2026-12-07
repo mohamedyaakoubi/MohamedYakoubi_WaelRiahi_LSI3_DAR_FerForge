@@ -91,7 +91,8 @@ public final class JudgeClient {
         EnrollResult result = service.enroll(code, identity.publicKeyBase64());
         if (result.accepted()) {
             identity.rememberId(result.judgeId());
-            RoundView view = service.currentRound();
+            identity.rememberSpace(result.spaceId()); // every later call names the space the code belonged to
+            RoundView view = service.currentRound(identity.spaceId());
             identity.remember(SERVER_KEY, view.serverPublicKey());
             round = view;
             roundFetchedNanos = nanoTime.getAsLong();
@@ -101,7 +102,7 @@ public final class JudgeClient {
 
     /** Fetches the round view again; a view from a key other than the pinned one is refused. */
     public synchronized RoundView refreshRound() throws Exception {
-        RoundView view = service.currentRound();
+        RoundView view = service.currentRound(identity.spaceId());
         String pinned = identity.value(SERVER_KEY).orElse(null);
         if (pinned == null) {
             identity.remember(SERVER_KEY, view.serverPublicKey()); // enrolled before keys were pinned
@@ -138,7 +139,7 @@ public final class JudgeClient {
     public SendResult send(String teamId, Map<String, Integer> marks, Feedback words) throws Exception {
         SignedScore score = sign(teamId, marks, words);
         long start = nanoTime.getAsLong();
-        Receipt receipt = service.submit(score);
+        Receipt receipt = service.submit(identity.spaceId(), score);
         long millis = (nanoTime.getAsLong() - start) / 1_000_000L;
         if (!receipt.accepted() && ROUND_CHANGED.contains(receipt.reason())) {
             refreshRound();

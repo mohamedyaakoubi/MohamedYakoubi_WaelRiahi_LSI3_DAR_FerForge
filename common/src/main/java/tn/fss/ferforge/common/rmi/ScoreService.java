@@ -18,9 +18,11 @@ public interface ScoreService extends Remote {
     /** JNDI name under which the server binds this service. */
     String JNDI_NAME = "FerForge.ScoreService";
 
-    RoundView currentRound() throws RemoteException;
+    /** The open or last round of a space ({@code tn.fss.ferforge.common.space.SpaceIds}); an unknown space has none. */
+    RoundView currentRound(String spaceId) throws RemoteException;
 
+    /** A code belongs to one space; the answer names it, and the app names it in every later call. */
     EnrollResult enroll(String enrollmentCode, String publicKeyBase64) throws RemoteException;
 
-    Receipt submit(SignedScore score) throws RemoteException;
+    Receipt submit(String spaceId, SignedScore score) throws RemoteException;
 }

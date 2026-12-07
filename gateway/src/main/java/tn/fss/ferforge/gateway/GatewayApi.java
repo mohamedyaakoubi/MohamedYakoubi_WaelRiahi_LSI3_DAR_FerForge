@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import tn.fss.ferforge.common.space.SpaceIds;
 import tn.fss.ferforge.common.dto.BonusItem;
 import tn.fss.ferforge.common.dto.CheckAnswer;
 import tn.fss.ferforge.common.dto.Criterion;
@@ -62,23 +63,24 @@ final class GatewayApi {
     private static final Set<String> POST_PATHS = Set.of("/api/enroll", "/api/evaluations", "/api/challenge", "/api/feedback",
             "/api/check-comment");
 
-    private final RankingFeed feed;
-    private final RecordView record;
+    private final GatewaySpaces spaces;
     private final ServerLink server;
     private final Cors cors;
     private final Challenges challenges;
     private final EnrollGuard enrollGuard;
-    private final Supplier<Map<String, Object>> anchors;
     private final RateLimiter posts;
     private final RateLimiter gets;
 
     GatewayApi(RankingFeed feed, RecordView record, ServerLink server, Cors cors,
                Supplier<Map<String, Object>> anchors, LongSupplier nanos) {
-        this.feed = feed;
-        this.record = record;
+        this(GatewaySpaces.single(new GatewaySpaces.Space(SpaceIds.MAIN, feed, record, anchors, null)), server, cors, nanos);
+    }
+
+    /** Every path names its space with {@code ?space=<id>}; without it, the main space (spaces are tenants). */
+    GatewayApi(GatewaySpaces spaces, ServerLink server, Cors cors, LongSupplier nanos) {
+        this.spaces = spaces;
         this.server = server;
         this.cors = cors;
-        this.anchors = anchors;
         this.challenges = new Challenges(nanos);
         this.enrollGuard = new EnrollGuard(nanos);
         this.posts = new RateLimiter(POSTS_PER_MINUTE, MINUTE_NANOS, 10_000, nanos);
@@ -108,21 +110,38 @@ final class GatewayApi {
                 || post && !"POST".equals(r.method())) {
             return new Answer(405, error(405, "method not allowed").json(), Map.of("Allow", get ? "GET, HEAD, OPTIONS" : "POST, OPTIONS"));
         }
+        Optional<GatewaySpaces.Space> space = spaces.get(spaceOf(r.query()));
+        if (space.isEmpty()) {
+            return error(404, "no such space");
+        }
         if (post) {
-            return action(r);
+            return action(r, space.get());
         }
         if (!gets.tryAcquire(r.clientAddress())) {
             return error(429, "too many requests; wait a minute");
         }
+        GatewaySpaces.Space s = space.get();
         return switch (r.path()) {
-            case "/api/ranking" -> ok(feed.latest().orElse(WebJson.write(Map.of("type", "none"))));
-            case "/api/round" -> round();
-            case "/api/audit" -> audit();
-            default -> recordPage(r.query());
+            case "/api/ranking" -> ok(s.feed().latest().orElse(WebJson.write(Map.of("type", "none"))));
+            case "/api/round" -> round(s);
+            case "/api/audit" -> audit(s);
+            default -> recordPage(r.query(), s);
         };
     }
 
-    private Answer action(Request r) {
+    /** The space a request names: at most one {@code space} value; none means the main space. */
+    static String spaceOf(Map<String, List<String>> query) {
+        List<String> values = query.get("space");
+        if (values == null || values.isEmpty()) {
+            return SpaceIds.MAIN;
+        }
+        if (values.size() != 1 || !SpaceIds.valid(values.get(0))) {
+            throw new WebInput.Refused("space must be one id of lower-case letters, digits and -");
+        }
+        return values.get(0);
+    }
+
+    private Answer action(Request r, GatewaySpaces.Space space) {
         if (r.origin() != null && !cors.allowed(r.origin())) {
             return error(403, "this page is not allowed to use the gateway");
         }
@@ -144,10 +163,10 @@ final class GatewayApi {
         try {
             return switch (r.path()) {
                 case "/api/enroll" -> enroll(WebInput.enrollment(body), r.clientAddress());
-                case "/api/evaluations" -> ok(WebJson.write(receipt(server.submit(WebInput.evaluation(body)))));
+                case "/api/evaluations" -> ok(WebJson.write(receipt(server.submit(space.id(), WebInput.evaluation(body)))));
                 case "/api/challenge" -> challenge(body);
-                case "/api/check-comment" -> ok(WebJson.write(checkAnswer(server.checkComment(WebInput.checkRequest(body)))));
-                default -> feedback(WebInput.feedbackRequest(body));
+                case "/api/check-comment" -> ok(WebJson.write(checkAnswer(server.checkComment(space.id(), WebInput.checkRequest(body)))));
+                default -> feedback(WebInput.feedbackRequest(body), space);
             };
         } catch (ServerLink.Unavailable e) {
             return error(503, e.getMessage());
@@ -158,15 +177,15 @@ final class GatewayApi {
         return Map.of("state", a.state(), "consistent", a.consistent(), "text", a.text());
     }
 
-    private Answer audit() {
-        Map<String, Object> out = record.snapshot().status().toMap();
-        out.put("anchors", anchors.get());
+    private Answer audit(GatewaySpaces.Space space) {
+        Map<String, Object> out = space.record().snapshot().status().toMap();
+        out.put("anchors", space.anchors().get());
         return ok(WebJson.write(out));
     }
 
-    private Answer round() {
+    private Answer round(GatewaySpaces.Space space) {
         try {
-            return ok(WebJson.write(roundMap(server.round())));
+            return ok(WebJson.write(roundMap(server.round(space.id()))));
         } catch (ServerLink.Unavailable e) {
             return error(503, e.getMessage());
         }
@@ -190,11 +209,13 @@ final class GatewayApi {
         out.put("judgeId", result.accepted() ? result.judgeId() : "");
         String ownTeam = "";
         String serverKey = "";
-        if (result.accepted()) {
-            RecordView.Reviewer reviewer = record.fresh().reviewers().get(result.judgeId());
+        if (result.accepted()) { // the code found its space on the server: the page keeps it for every later call
+            Optional<GatewaySpaces.Space> space = spaces.get(result.spaceId());
+            RecordView.Reviewer reviewer = space.map(s -> s.record().fresh().reviewers().get(result.judgeId())).orElse(null);
             ownTeam = reviewer == null ? "" : reviewer.ownTeam();
-            serverKey = server.round().serverPublicKey();
+            serverKey = server.round(result.spaceId()).serverPublicKey();
         }
+        out.put("spaceId", result.accepted() ? result.spaceId() : "");
         out.put("ownTeam", ownTeam);
         out.put("serverPublicKey", serverKey);
         return ok(WebJson.write(out));
@@ -211,20 +232,20 @@ final class GatewayApi {
         return ok(WebJson.write(Map.of("challenge", challenge.get(), "validSeconds", Challenges.VALID_NANOS / 1_000_000_000L)));
     }
 
-    private Answer feedback(WebInput.FeedbackRequest request) throws ServerLink.Unavailable {
-        RoundView view = server.round();
+    private Answer feedback(WebInput.FeedbackRequest request, GatewaySpaces.Space space) throws ServerLink.Unavailable {
+        RoundView view = server.round(space.id());
         Predicate<String> closed = roundId -> !roundId.equals(view.roundId()) || !view.open();
-        FeedbackAccess.Answer answer = FeedbackAccess.read(request, record.snapshot(), challenges, closed);
+        FeedbackAccess.Answer answer = FeedbackAccess.read(request, space.record().snapshot(), challenges, closed);
         if (!answer.ok()) {
             return error(403, answer.reason());
         }
         return ok(WebJson.write(Map.of("teamId", answer.teamId(), "evaluations", answer.evaluations(), "digests", answer.digests())));
     }
 
-    private Answer recordPage(Map<String, List<String>> query) {
+    private Answer recordPage(Map<String, List<String>> query, GatewaySpaces.Space space) {
         for (String name : query.keySet()) {
-            if (!Set.of("from", "limit").contains(name) || query.get(name).size() != 1) {
-                throw new WebInput.Refused("use from and limit, each at most once");
+            if (!Set.of("from", "limit", "space").contains(name) || query.get(name).size() != 1) {
+                throw new WebInput.Refused("use from, limit and space, each at most once");
             }
         }
         long from = WebInput.after(first(query, "from"));
@@ -232,7 +253,7 @@ final class GatewayApi {
         if (limit < 1 || limit > RECORD_PAGE_MAX) {
             throw new WebInput.Refused("limit must be from 1 to " + RECORD_PAGE_MAX);
         }
-        RecordView.Snapshot snapshot = record.snapshot();
+        RecordView.Snapshot snapshot = space.record().snapshot();
         List<Map<String, Object>> entries = new ArrayList<>();
         int total = snapshot.links().size();
         for (long i = from; i < Math.min(total, from + limit); i++) {

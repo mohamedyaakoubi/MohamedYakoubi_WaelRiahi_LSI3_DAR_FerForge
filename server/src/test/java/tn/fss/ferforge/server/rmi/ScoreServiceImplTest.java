@@ -46,14 +46,14 @@ class ScoreServiceImplTest {
                 assertTrue(organizerService.enrollOrganizer(CODE, Ed25519Keys.encodePublic(organizer.getPublic())).accepted());
                 Map<String, Object> grid = Map.of("id", "g", "title", "Grid", "mode", "jury",
                         "criteria", List.of(Map.of("id", "overall", "label", "Overall", "labelFr", "Global", "maxTenths", 100, "stepTenths", 5)));
-                assertTrue(organizerService.run(CommandPayload.sign(organizer.getPrivate(), "create-event", Map.of("eventId", "e1",
+                assertTrue(organizerService.run("main", CommandPayload.sign(organizer.getPrivate(), "create-event", Map.of("eventId", "e1",
                         "title", "Event", "teams", List.of(Map.of("id", "team-a", "name", "Team A")), "grid", grid), 1)).ok());
-                CommandResult codes = organizerService.run(CommandPayload.sign(organizer.getPrivate(), "issue-codes",
+                CommandResult codes = organizerService.run("main", CommandPayload.sign(organizer.getPrivate(), "issue-codes",
                         Map.of("judges", List.of(Map.of("judgeId", "judge-1"))), 2));
-                assertTrue(organizerService.run(CommandPayload.sign(organizer.getPrivate(), "open-round",
+                assertTrue(organizerService.run("main", CommandPayload.sign(organizer.getPrivate(), "open-round",
                         Map.of("roundId", "R1", "durationSeconds", 600), 3)).ok());
 
-                RoundView view = scoreService.currentRound();
+                RoundView view = scoreService.currentRound("main");
                 assertEquals("R1", view.roundId());
                 assertTrue(view.open());
                 assertEquals("g", view.grid().id());
@@ -61,7 +61,7 @@ class ScoreServiceImplTest {
 
                 KeyPair judge = Ed25519Keys.generate();
                 assertTrue(scoreService.enroll(codes.data().get("judge-1"), Ed25519Keys.encodePublic(judge.getPublic())).accepted());
-                Receipt receipt = scoreService.submit(ScorePayload.sign(judge.getPrivate(), "s-1", "R1", "team-a", "judge-1",
+                Receipt receipt = scoreService.submit("main", ScorePayload.sign(judge.getPrivate(), "s-1", "R1", "team-a", "judge-1",
                         Map.of("overall", 75), Feedback.none(), view.nonce()));
                 assertTrue(receipt.accepted(), receipt.reason());
             } finally {

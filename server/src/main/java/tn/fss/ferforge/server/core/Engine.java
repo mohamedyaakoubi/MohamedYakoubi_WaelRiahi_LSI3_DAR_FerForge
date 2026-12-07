@@ -28,7 +28,7 @@ import tn.fss.ferforge.messaging.RankingEvent;
  * from the record at start, so a restart forgets nothing. Record entries: {@code organizer-enrolled},
  * {@code event-created}, {@code code-issued}, {@code code-revoked}, {@code judge-enrolled},
  * {@code team-on-time}, {@code round-opened}, {@code round-extended}, {@code round-closed},
- * {@code round-resumed}, {@code score}, {@code ranking-chosen}, {@code digest-approved}, {@code event-ended}.
+ * {@code round-resumed}, {@code score}, {@code ranking-chosen}, {@code digest-approved}, {@code event-ended}, and in the main space {@code space-created}.
  * An ended event stays in the record; only the server's view moves on to the next event.
  */
 public final class Engine {
@@ -42,6 +42,7 @@ public final class Engine {
     private final RankingChoices choices;
     private final Digests digests;
     private final OrganizerCommands commands;
+    private final SpaceRegistry spaces; // null except in the main space
 
     public Engine(Journal journal, FeedbackStore feedback, Clock clock, KeyPair serverKeys, String organizerCodeHash,
                   Consumer<RankingEvent> publisher) {
@@ -50,6 +51,12 @@ public final class Engine {
 
     public Engine(Journal journal, FeedbackStore feedback, DigestBook digestBook, Clock clock, KeyPair serverKeys,
                   String organizerCodeHash, Consumer<RankingEvent> publisher) {
+        this(journal, feedback, digestBook, clock, serverKeys, organizerCodeHash, publisher, null);
+    }
+
+    /** {@code spaces} is given to the main space's engine only: its organizer creates the other spaces. */
+    public Engine(Journal journal, FeedbackStore feedback, DigestBook digestBook, Clock clock, KeyPair serverKeys,
+                  String organizerCodeHash, Consumer<RankingEvent> publisher, SpaceRegistry spaces) {
         RecordWriter record = new RecordWriter(journal, clock);
         this.journal = journal;
         this.serverPublicKey = Ed25519Keys.encodePublic(serverKeys.getPublic());
@@ -59,12 +66,23 @@ public final class Engine {
         this.scoring = new Scoring(record, feedback, clock, serverKeys.getPrivate(), state, enrollment, ranking);
         this.choices = new RankingChoices(record, journal, state);
         this.digests = new Digests(record, journal, state, feedback, digestBook);
-        this.commands = new OrganizerCommands(enrollment, state, scoring, ranking, choices, digests, clock, record);
+        this.spaces = spaces;
+        this.commands = new OrganizerCommands(enrollment, state, scoring, ranking, choices, digests, clock, record, spaces);
         replay();
     }
 
     public synchronized EnrollResult enrollOrganizer(String code, String publicKey, String host) {
         return enrollment.enrollOrganizer(code, publicKey, host);
+    }
+
+    /** Whether this space issued the code: the server sends a judge's enrollment to the space that did. */
+    public synchronized boolean issuedCode(String code) {
+        return enrollment.issued(code);
+    }
+
+    /** Whether the code opens this space's organizer role. */
+    public synchronized boolean isOrganizerCode(String code) {
+        return enrollment.organizerCode(code);
     }
 
     public synchronized EnrollResult enrollJudge(String code, String publicKey, String host) {
@@ -150,6 +168,12 @@ public final class Engine {
                 case "score" -> scoring.replay(p, e);
                 case "ranking-chosen" -> choices.replay(p);
                 case "digest-approved" -> digests.replay(p);
+                case "space-created" -> {
+                    if (spaces == null) {
+                        throw new IllegalStateException("a space-created entry outside the main space at position " + e.position());
+                    }
+                    spaces.open((String) p.get("spaceId"), (String) p.get("title"), (String) p.get("organizerCodeHash"));
+                }
                 default -> throw new IllegalStateException("unknown record type " + e.type() + " at position " + e.position());
             }
         }

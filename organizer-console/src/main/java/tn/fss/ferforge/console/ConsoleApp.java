@@ -97,6 +97,9 @@ public final class ConsoleApp extends Application {
     private final ComboBox<String> rankingKind = new ComboBox<>();
     private final TextField rankingReason = new TextField();
     private final TextField endReason = new TextField();
+    private final TextField spaceTitle = new TextField();
+    private final Label spaceLine = new Label();
+    private final Label spaceList = hint("");
     private volatile String suggestedRound = "R1";
     private final TextArea output = new TextArea();
     private volatile Map<String, String> teams = Map.of();
@@ -177,6 +180,7 @@ public final class ConsoleApp extends Application {
         rankingKind.getItems().setAll("raw", "adjusted");
         rankingKind.setValue("raw");
         rankingReason.setPromptText("why this ranking (recorded)");
+        spaceTitle.setPromptText("for example: DAR class of 2026");
         endReason.setPromptText("why it ends (recorded), for example: peer review done");
         for (ComboBox<?> box : List.of(teamChoice, digestTeam, rankingKind)) {
             box.setMaxWidth(Double.MAX_VALUE);
@@ -187,7 +191,7 @@ public final class ConsoleApp extends Application {
         output.setWrapText(true);
         output.setPrefRowCount(14);
         output.setPromptText("Results appear here.");
-        for (TextField field : List.of(host, bootstrapCode, eventTitle, revokeId, roundId, reason, rankingReason, endReason)) {
+        for (TextField field : List.of(host, bootstrapCode, eventTitle, revokeId, roundId, reason, rankingReason, endReason, spaceTitle)) {
             field.setMaxWidth(Double.MAX_VALUE);
             GridPane.setHgrow(field, Priority.ALWAYS);
         }
@@ -199,6 +203,8 @@ public final class ConsoleApp extends Application {
         GridPane link = grid();
         link.addRow(0, label("Server"), host, connectButton);
         link.addRow(1, label("Bootstrap code"), bootstrapCode, button("Enroll", this::enroll));
+        link.addRow(2, label("Space"), spaceLine);
+        showSpace();
         Label updates = label("Live updates");
         HBox connectionHead = new HBox(8, sectionLabel("Connection"), new Region(), updates, footer);
         HBox.setHgrow(connectionHead.getChildren().get(1), Priority.ALWAYS);
@@ -271,8 +277,19 @@ public final class ConsoleApp extends Application {
                         hint("A person checks each sentence against the comment it cites before approving."))),
                 hint("Results appear on the right, under the judges."));
 
+        // 5. spaces: the server owner gives other organizers a space of their own (tenants)
+        Button makeSpace = button("Create the space and save its organizer code...", () -> createSpace(stage));
+        makeSpace.getStyleClass().add("accent");
+        VBox spacesTab = page(
+                section("New organizer space", new VBox(8, label("Title"), spaceTitle, makeSpace,
+                        hint("Only the server owner's console (the main space) can do this. The new organizer gets an empty "
+                                + "space of their own: their events, codes, judges and results, which no other organizer sees. "
+                                + "The code goes into a file you choose and is never shown on screen; send it to that organizer "
+                                + "with the server's Tailscale share link."))),
+                section("Spaces on this server", spaceList));
+
         TabPane tasks = new TabPane(tab("1. Event", eventTab), tab("2. Codes", codesTab), tab("3. Round", roundTab),
-                tab("4. Results", resultsTab));
+                tab("4. Results", resultsTab), tab("5. Spaces", spacesTab));
         VBox.setVgrow(tasks, Priority.ALWAYS);
         VBox controls = new VBox(12, connectionBox, tasks);
         controls.setPrefWidth(520);
@@ -338,7 +355,7 @@ public final class ConsoleApp extends Application {
     private synchronized void openFeeds(String server) {
         try {
             closeFeeds();
-            feeds = ConsoleFeeds.open(server, event -> {
+            feeds = ConsoleFeeds.open(server, identity.spaceId(), event -> {
                 presence = event;
                 Platform.runLater(this::redraw);
             }, this::refresh, watcher());
@@ -377,7 +394,60 @@ public final class ConsoleApp extends Application {
         }
         background(() -> {
             var result = link.enroll(code);
-            Platform.runLater(() -> status.setText(result.accepted() ? "Enrolled as the organizer" : "Refused: " + result.reason()));
+            Platform.runLater(() -> {
+                status.setText(result.accepted() ? "Enrolled as the organizer of space " + result.spaceId() : "Refused: " + result.reason());
+                showSpace();
+            });
+            if (result.accepted()) {
+                openFeeds(host.getText().trim()); // the live feeds of the space this code opened
+                refresh();
+            }
+        });
+    }
+
+    private void showSpace() {
+        String space = identity.spaceId();
+        spaceLine.setText(space.equals(tn.fss.ferforge.common.space.SpaceIds.MAIN) ? "main (the server owner's space)" : space);
+    }
+
+    /** The server owner creates a space; its one-time organizer code goes to a file only (like the judges' codes). */
+    private void createSpace(Stage stage) {
+        String title = spaceTitle.getText().trim();
+        String spaceId;
+        try {
+            spaceId = EventDraft.spaceId(title);
+        } catch (IllegalArgumentException e) {
+            status.setText(e.getMessage());
+            return;
+        }
+        FileChooser chooser = new FileChooser();
+        chooser.setInitialFileName("organizer-" + spaceId + ".txt");
+        File file = chooser.showSaveDialog(stage);
+        ConsoleConnection link = connected();
+        if (file == null || link == null) {
+            return;
+        }
+        String server = host.getText().trim();
+        background(() -> {
+            CommandResult result = link.send("create-space", Map.of("spaceId", spaceId, "title", title));
+            String message;
+            if (result.ok()) {
+                try {
+                    java.nio.file.Files.writeString(file.toPath(),
+                            EventDraft.organizerSheet(spaceId, title, result.data().get("organizerCode"), server));
+                    message = "Space " + spaceId + " created; its organizer code is in " + file.getName() + " (works once)";
+                } catch (java.io.IOException e) {
+                    message = "Space " + spaceId + " created, but the file could not be written: " + e.getMessage();
+                }
+            } else {
+                message = "Refused: " + result.message();
+            }
+            String shown = message;
+            Platform.runLater(() -> {
+                status.setText(shown);
+                spaceTitle.clear();
+            });
+            refresh();
         });
     }
 
@@ -632,6 +702,13 @@ public final class ConsoleApp extends Application {
                 header.setText(ConsoleModel.header(statusResult));
                 showTeams(statusResult.ok() ? ConsoleModel.teams(statusResult.data()) : Map.of());
                 String current = statusResult.data().getOrDefault("round", "");
+                StringBuilder spaces = new StringBuilder();
+                statusResult.data().forEach((key, value) -> {
+                    if (key.startsWith("space:")) {
+                        spaces.append(key.substring(6)).append(": ").append(value).append('\n');
+                    }
+                });
+                spaceList.setText(spaces.length() == 0 ? "None yet." : spaces.toString().strip());
                 String next = statusResult.data().getOrDefault("nextRoundId", "");
                 if (current.isEmpty() && !next.isEmpty() && !roundId.isFocused()
                         && (roundId.getText().isBlank() || roundId.getText().trim().equals(suggestedRound))) {

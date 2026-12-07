@@ -27,6 +27,14 @@ public final class OffsiteConfig {
         this.event = event;
     }
 
+    /** The same database for another event name (another space's rows). */
+    public OffsiteConfig forEvent(String otherEvent) {
+        if (otherEvent == null || !EVENT.matcher(otherEvent).matches()) {
+            throw new IllegalArgumentException("the event name must be 1 to 40 letters, digits or dashes");
+        }
+        return new OffsiteConfig(jdbcUrl, properties, otherEvent);
+    }
+
     /** {@code event} names this event's rows (the event folder), so several events can share one database. */
     public static OffsiteConfig parse(String postgresUrl, String event) {
         if (event == null || !EVENT.matcher(event).matches()) {

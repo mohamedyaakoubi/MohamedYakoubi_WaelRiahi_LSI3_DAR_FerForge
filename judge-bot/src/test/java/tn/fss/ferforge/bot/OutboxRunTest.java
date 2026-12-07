@@ -48,7 +48,7 @@ class OutboxRunTest {
         }
 
         @Override
-        public RoundView currentRound() {
+        public RoundView currentRound(String space) {
             return round;
         }
 
@@ -58,7 +58,7 @@ class OutboxRunTest {
         }
 
         @Override
-        public Receipt submit(SignedScore score) throws RemoteException {
+        public Receipt submit(String space, SignedScore score) throws RemoteException {
             if (downFor > 0) {
                 downFor--;
                 throw new ConnectException("the server is restarting");

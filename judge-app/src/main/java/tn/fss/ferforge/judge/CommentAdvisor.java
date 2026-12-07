@@ -49,7 +49,7 @@ final class CommentAdvisor {
         try {
             AiService service = lookUp.lookUp();
             for (int ask = 0; ask < MOST_ASKS; ask++) {
-                CheckAnswer answer = service.checkComment(request);
+                CheckAnswer answer = service.checkComment(identity.spaceId(), request);
                 switch (answer.state()) {
                     case CheckAnswer.WORKING -> pause.millis(PAUSE_MILLIS);
                     case CheckAnswer.READY -> {

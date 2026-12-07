@@ -40,7 +40,7 @@ class OrganizerClientTest {
         }
 
         @Override
-        public CommandResult run(SignedCommand command) {
+        public CommandResult run(String space, SignedCommand command) {
             received.add(command);
             return CommandResult.done("ok", Map.of());
         }
@@ -57,7 +57,7 @@ class OrganizerClientTest {
         }
 
         @Override
-        public CommandResult run(SignedCommand command) {
+        public CommandResult run(String space, SignedCommand command) {
             try {
                 Thread.sleep(0, ThreadLocalRandom.current().nextInt(300_000)); // the network: calls can overtake each other
             } catch (InterruptedException e) {

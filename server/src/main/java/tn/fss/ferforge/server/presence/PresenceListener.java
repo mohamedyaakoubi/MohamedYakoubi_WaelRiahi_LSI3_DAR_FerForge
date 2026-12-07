@@ -91,12 +91,13 @@ public final class PresenceListener implements AutoCloseable {
             presence.drop("not a heartbeat");
             return;
         }
-        Optional<String> key = keyOfJudge.apply(beat.judgeId());
+        String who = who(beat.spaceId(), beat.judgeId()); // judge ids repeat across spaces; the pair does not
+        Optional<String> key = keyOfJudge.apply(who);
         if (key.isEmpty()) {
             presence.drop("unknown judge");
             return;
         }
-        if (!presence.isNew(beat.judgeId(), beat.seq())) {
+        if (!presence.isNew(who, beat.seq())) {
             presence.drop("old or repeated sequence number");
             return;
         }
@@ -104,7 +105,12 @@ public final class PresenceListener implements AutoCloseable {
             presence.drop("bad signature");
             return;
         }
-        presence.accept(beat.judgeId(), beat.seq(), nowNanos);
+        presence.accept(who, beat.seq(), nowNanos);
+    }
+
+    /** A judge across spaces: "space/judge". Judge ids never hold a "/", so the pair splits back. */
+    public static String who(String spaceId, String judgeId) {
+        return spaceId + "/" + judgeId;
     }
 
     /** At most {@value #MAX_PER_SECOND} packets in each one-second window per address. */

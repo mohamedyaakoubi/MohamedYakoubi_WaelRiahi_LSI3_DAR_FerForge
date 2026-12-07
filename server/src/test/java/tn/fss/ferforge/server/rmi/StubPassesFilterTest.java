@@ -36,7 +36,7 @@ class StubPassesFilterTest {
         }
 
         @Override
-        public RoundView currentRound() {
+        public RoundView currentRound(String space) {
             return null;
         }
 
@@ -46,7 +46,7 @@ class StubPassesFilterTest {
         }
 
         @Override
-        public Receipt submit(SignedScore score) {
+        public Receipt submit(String space, SignedScore score) {
             return null;
         }
     }
@@ -62,7 +62,7 @@ class StubPassesFilterTest {
         }
 
         @Override
-        public CommandResult run(SignedCommand command) {
+        public CommandResult run(String space, SignedCommand command) {
             return null;
         }
     }

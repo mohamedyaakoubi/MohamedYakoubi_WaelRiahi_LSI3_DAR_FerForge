@@ -77,7 +77,7 @@ class GatewayEndToEndTest {
     }
 
     private CommandResult order(String name, Map<String, Object> args) throws Exception {
-        CommandResult result = organizerService.run(CommandPayload.sign(organizer.getPrivate(), name, args, ++command));
+        CommandResult result = organizerService.run("main", CommandPayload.sign(organizer.getPrivate(), name, args, ++command));
         assertTrue(result.ok(), result.message());
         return result;
     }

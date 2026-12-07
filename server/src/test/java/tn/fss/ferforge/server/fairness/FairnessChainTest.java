@@ -109,7 +109,7 @@ class FairnessChainTest {
     }
 
     private CommandResult send(OrganizerService service, KeyPair key, String name, Map<String, Object> args) throws Exception {
-        return service.run(CommandPayload.sign(key.getPrivate(), name, args, ++seq));
+        return service.run("main", CommandPayload.sign(key.getPrivate(), name, args, ++seq));
     }
 
     /** Sends the fairness command until the analysis is done, as the organizer's tool does. */

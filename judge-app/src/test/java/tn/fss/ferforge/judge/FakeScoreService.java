@@ -55,7 +55,7 @@ final class FakeScoreService implements ScoreService {
     int roundCalls;
 
     @Override
-    public RoundView currentRound() throws RemoteException {
+    public RoundView currentRound(String space) throws RemoteException {
         maybeFail();
         roundCalls++;
         return round;
@@ -68,7 +68,7 @@ final class FakeScoreService implements ScoreService {
     }
 
     @Override
-    public Receipt submit(SignedScore score) throws RemoteException {
+    public Receipt submit(String space, SignedScore score) throws RemoteException {
         maybeFail();
         onSubmit.run();
         submitted.add(score.scoreId());

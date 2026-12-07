@@ -23,13 +23,13 @@ final class ConsoleFeeds implements AutoCloseable {
     }
 
     /** Subscribes to both topics; the failover transport may wait here until the broker answers. */
-    static ConsoleFeeds open(String server, Consumer<PresenceEvent> onPresence, Runnable onRanking,
+    static ConsoleFeeds open(String server, String spaceId, Consumer<PresenceEvent> onPresence, Runnable onRanking,
                              EventSubscriber.ConnectionWatcher watcher) throws JMSException {
         String broker = BrokerUrls.reconnecting(server, BrokerUrls.PORT);
-        EventSubscriber presence = new EventSubscriber(broker, Topics.PRESENCE, json -> onPresence.accept(PresenceEvent.fromJson(json)),
+        EventSubscriber presence = new EventSubscriber(broker, Topics.presence(spaceId), json -> onPresence.accept(PresenceEvent.fromJson(json)),
                 watcher);
         try {
-            return new ConsoleFeeds(presence, new EventSubscriber(broker, Topics.RANKING, json -> onRanking.run()));
+            return new ConsoleFeeds(presence, new EventSubscriber(broker, Topics.ranking(spaceId), json -> onRanking.run()));
         } catch (JMSException | RuntimeException e) {
             presence.close();
             throw e;

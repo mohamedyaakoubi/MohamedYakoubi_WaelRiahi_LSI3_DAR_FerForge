@@ -35,6 +35,7 @@ public final class Delivery {
     private final Lookup lookup;
     private final Supplier<String> serverKey;
     private final DoubleSupplier random;
+    private final Supplier<String> space;
     private ScoreService service;
     private int failuresInARow;
     private String problem = "";
@@ -45,6 +46,13 @@ public final class Delivery {
      * @param random    numbers from 0 to 1 for the random part of each wait
      */
     public Delivery(Outbox outbox, ScoreService service, Lookup lookup, Supplier<String> serverKey, DoubleSupplier random) {
+        this(outbox, service, lookup, serverKey, random, () -> tn.fss.ferforge.common.space.SpaceIds.MAIN);
+    }
+
+    /** @param space the space (tenant) the judge enrolled in */
+    public Delivery(Outbox outbox, ScoreService service, Lookup lookup, Supplier<String> serverKey, DoubleSupplier random,
+                    Supplier<String> space) {
+        this.space = space;
         this.outbox = outbox;
         this.service = service;
         this.lookup = lookup;
@@ -60,7 +68,7 @@ public final class Delivery {
                     service = lookup.lookUp();
                 }
                 outbox.tried(entry.scoreId());
-                Receipt receipt = service.submit(entry.score());
+                Receipt receipt = service.submit(space.get(), entry.score());
                 if (!receipt.accepted() && Receipt.BUSY.equals(receipt.reason())) {
                     failuresInARow++;
                     problem = "the server asks to wait: too many calls";

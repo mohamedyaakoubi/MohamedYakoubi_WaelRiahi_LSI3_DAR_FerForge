@@ -39,6 +39,13 @@ final class GatewayServer implements AutoCloseable {
 
     GatewayServer(String host, int port, GatewayApi api, LiveHub hub, Cors cors, Set<String> proxies, Optional<Path> webDir)
             throws Exception {
+        this(host, port, api, id -> tn.fss.ferforge.common.space.SpaceIds.MAIN.equals(id) ? Optional.of(hub) : Optional.empty(),
+                cors, proxies, webDir);
+    }
+
+    /** {@code hubs} gives the live hub of a space (tenant): {@code /live?space=<id>}, the main space without it. */
+    GatewayServer(String host, int port, GatewayApi api, java.util.function.Function<String, Optional<LiveHub>> hubs, Cors cors,
+                  Set<String> proxies, Optional<Path> webDir) throws Exception {
         HttpConfiguration http = new HttpConfiguration();
         http.setSendServerVersion(false);
         http.setRequestHeaderSize(8 * 1024);
@@ -65,18 +72,28 @@ final class GatewayServer implements AutoCloseable {
             container.setIdleTimeout(Duration.ofMinutes(5));
             container.addMapping(LIVE_PATH, (request, response, callback) -> {
                 long after;
+                Optional<LiveHub> hub;
                 try {
                     Fields query = Request.extractQueryParameters(request);
                     after = WebInput.after(query.getValue("after"));
+                    String space = query.getValue("space");
+                    hub = hubs.apply(tn.fss.ferforge.common.space.SpaceIds.orMain(space));
+                    if (space != null && !tn.fss.ferforge.common.space.SpaceIds.valid(space)) {
+                        hub = Optional.empty();
+                    }
                 } catch (RuntimeException e) {
                     Response.writeError(request, response, callback, 400);
+                    return null;
+                }
+                if (hub.isEmpty()) {
+                    Response.writeError(request, response, callback, 404);
                     return null;
                 }
                 if (!cors.allowed(request.getHeaders().get(HttpHeader.ORIGIN))) {
                     Response.writeError(request, response, callback, 403);
                     return null;
                 }
-                return new Browser(hub, address(request, proxies), after);
+                return new Browser(hub.get(), address(request, proxies), after);
             });
         });
         Handler answers = new Handler.Abstract() {

@@ -31,7 +31,7 @@ class PresenceListenerTest {
 
     private PresenceListener listener() throws Exception {
         return PresenceListener.start(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), presence,
-                id -> Optional.ofNullable(keys.get(id)), Clock.SYSTEM);
+                who -> Optional.ofNullable(keys.get(who.substring(who.indexOf('/') + 1))), Clock.SYSTEM);
     }
 
     private static void handle(PresenceListener listener, byte[] packet, InetAddress from, long now) {
@@ -43,7 +43,7 @@ class PresenceListenerTest {
     }
 
     private boolean online(String judgeId, long now) {
-        return presence.snapshot(List.of(judgeId), now).get(0).online();
+        return presence.snapshot(List.of(PresenceListener.who("main", judgeId)), now).get(0).online();
     }
 
     /** A heartbeat of rev-1, correctly signed, padded with an extra field to exactly {@code size} bytes. */
@@ -167,7 +167,7 @@ class PresenceListenerTest {
         int port = 0;
         for (int i = 0; i < 200; i++) { // the late close showed up only now and then (seen once in CI)
             PresenceListener listener = PresenceListener.start(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), presence,
-                    id -> Optional.ofNullable(keys.get(id)), Clock.SYSTEM);
+                    who -> Optional.ofNullable(keys.get(who.substring(who.indexOf('/') + 1))), Clock.SYSTEM);
             port = listener.port();
             listener.close();
             assertTrue(threadsNamed("presence-listener").isEmpty(), "the listening thread has ended, round " + i);
