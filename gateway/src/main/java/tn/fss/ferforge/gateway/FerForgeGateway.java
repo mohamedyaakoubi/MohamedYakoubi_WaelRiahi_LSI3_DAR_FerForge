@@ -11,6 +11,7 @@ import java.util.function.Supplier;
 import javax.naming.Context;
 import javax.naming.InitialContext;
 import tn.fss.ferforge.audit.MirrorNode;
+import tn.fss.ferforge.common.rmi.AiService;
 import tn.fss.ferforge.common.rmi.ScoreService;
 import tn.fss.ferforge.common.security.SerialFilters;
 import tn.fss.ferforge.messaging.BrokerUrls;
@@ -39,7 +40,8 @@ public final class FerForgeGateway implements AutoCloseable {
         RankingFeed feed = new RankingFeed();
         hub = new LiveHub(feed, nanos);
         RecordView record = new RecordView(config.record(), config.comments(), config.digests(), nanos);
-        ServerLink server = new ServerLink(() -> lookUp(config.serverHost(), config.registryPort()), CALL_LIMIT, nanos);
+        ServerLink server = new ServerLink(() -> (ScoreService) lookUp(config.serverHost(), config.registryPort(), ScoreService.JNDI_NAME),
+                () -> (AiService) lookUp(config.serverHost(), config.registryPort(), AiService.JNDI_NAME), CALL_LIMIT, nanos);
         Supplier<Map<String, Object>> anchors = AnchorStatus::off;
         if (config.anchors().isPresent()) {
             AnchorStatus status = new AnchorStatus(MirrorNode.testnet(), config.anchors().get(), record);
@@ -75,13 +77,13 @@ public final class FerForgeGateway implements AutoCloseable {
         }
     }
 
-    private static ScoreService lookUp(String host, int port) throws Exception {
+    private static Object lookUp(String host, int port, String name) throws Exception {
         Hashtable<String, String> env = new Hashtable<>();
         env.put(Context.INITIAL_CONTEXT_FACTORY, "com.sun.jndi.rmi.registry.RegistryContextFactory");
         env.put(Context.PROVIDER_URL, "rmi://" + host + ":" + port);
         Context context = new InitialContext(env);
         try {
-            return (ScoreService) context.lookup(ScoreService.JNDI_NAME);
+            return context.lookup(name);
         } finally {
             context.close();
         }

@@ -1,7 +1,7 @@
 // Area C: peer review. Enrollment, the form, signing, the outbox, receipts, and reading
 // the comments written about your own team.
 
-import { enroll, keepsSignedCopy, postChallenge, postEvaluation, postFeedback } from "./api";
+import { enroll, keepsSignedCopy, postChallenge, postCheckComment, postEvaluation, postFeedback } from "./api";
 import type { Grid, RoundView, TeamFeedback } from "./api";
 import { canonicalJson, utf8 } from "./canonical";
 import type { Json } from "./canonical";
@@ -38,6 +38,7 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
   let identity: Identity | undefined;
   let storageProblem: string | null = null;
   let keyGone = false;
+  let newCode = false; // an enrolled browser asked to enroll again with a new code
   let busy = false;
 
   let form: FormHandle | null = null;
@@ -121,8 +122,17 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
       setChildren(identityBox);
       return;
     }
-    if (identity) {
-      setChildren(identityBox);
+    if (identity && !newCode) {
+      // A new event gives new codes: an enrolled browser can take one without clearing anything.
+      const again = h("button", { type: "button", class: "btn btn-sm" }, "Use a new code");
+      again.addEventListener("click", () => {
+        newCode = true;
+        renderIdentity();
+      });
+      setChildren(
+        identityBox,
+        h("p", { class: "muted small" }, "Got a new code for another event? ", again),
+      );
       identityLine.textContent =
         identity.ownTeam === ""
           ? `You are enrolled as reviewer ${identity.judgeId}.`
@@ -145,6 +155,11 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
     });
     const status = h("p", { class: "field-error", role: "alert", hidden: true });
     const button = h("button", { type: "submit", class: "btn btn-primary" }, "Enroll this browser");
+    const cancel = h("button", { type: "button", class: "btn" }, "Cancel");
+    cancel.addEventListener("click", () => {
+      newCode = false;
+      renderIdentity();
+    });
     const formEl = h(
       "form",
       { class: "enroll-form", novalidate: true, autocomplete: "off" },
@@ -158,7 +173,7 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
       h("p", { class: "muted small", id: "enroll-help" }, "24 letters. Dashes and spaces are fine."),
       code,
       status,
-      h("div", { class: "submit-row" }, button),
+      h("div", { class: "submit-row" }, button, identity ? cancel : null),
     );
     code.setAttribute("aria-describedby", "enroll-help");
     formEl.addEventListener("submit", (ev) => {
@@ -231,6 +246,7 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
           "This browser could not save the key, so it will be lost when you close the page. Private windows often do this. The code is now used: ask the organizer for a new one if you need to enroll again.";
       }
       keyGone = false;
+      newCode = false;
       codeInput.value = "";
       showNote(null);
       renderIdentity();
@@ -290,7 +306,7 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
       formKey = key;
       formRoundId = v.roundId;
       formGridId = v.grid.id;
-      form = buildForm(v.grid, v.teams, identity.ownTeam, () => void submit());
+      form = buildForm(v.grid, v.teams, identity.ownTeam, () => void submit(), checkComment);
       setChildren(
         formBox,
         h("h2", { class: "sub-heading" }, `Evaluate a team (${v.grid.title || "peer review"})`),
@@ -299,6 +315,40 @@ export async function mountReview(round: RoundStore): Promise<() => void> {
       void refreshSentTeams(v.roundId);
     }
     formBox.hidden = !v.open;
+  }
+
+  /**
+   * The AI comment check, as in the judge app: the request is signed with this browser's key, the
+   * gateway passes it to the server, and the same request is sent again while the AI works.
+   */
+  async function checkComment(criterionId: string, markTenths: number, comment: string): Promise<string> {
+    const v = round.view;
+    if (!identity || !v || !v.open) return "Not checked: no round is open.";
+    const requestId = crypto.randomUUID();
+    const fields = {
+      type: "comment-check",
+      judgeId: identity.judgeId,
+      requestId,
+      criterionId,
+      markTenths,
+      comment,
+      nonce: v.nonce,
+    };
+    const signature = await signBase64(identity.keyPair.privateKey, utf8(canonicalJson(fields)));
+    const body = { judgeId: identity.judgeId, requestId, criterionId, markTenths, comment, nonce: v.nonce, signature };
+    for (let ask = 0; ask < 130; ask++) { // like the judge app: a little over the server's 120 s limit for the model
+      const a = await postCheckComment(body);
+      if (a.state === "working") {
+        await new Promise((done) => setTimeout(done, 1000));
+        continue;
+      }
+      if (a.state === "ready") {
+        return `${a.consistent ? "AI: the comment fits the mark." : "AI: the comment may not fit the mark."} ${a.text}`;
+      }
+      if (a.state === "refused") return `Not checked: ${a.text}`;
+      return `No AI advice: ${a.text}. You can send as usual.`;
+    }
+    return "No AI advice: no answer in time. You can send as usual.";
   }
 
   async function submit(): Promise<void> {

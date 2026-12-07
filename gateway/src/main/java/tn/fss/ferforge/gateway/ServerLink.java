@@ -8,16 +8,21 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
+import tn.fss.ferforge.common.dto.CheckAnswer;
+import tn.fss.ferforge.common.dto.CheckRequest;
 import tn.fss.ferforge.common.dto.EnrollResult;
 import tn.fss.ferforge.common.dto.Receipt;
 import tn.fss.ferforge.common.dto.RoundView;
 import tn.fss.ferforge.common.dto.SignedScore;
+import tn.fss.ferforge.common.rmi.AiService;
 import tn.fss.ferforge.common.rmi.ScoreService;
 
 /**
  * The gateway's calls to the score server, over RMI on the private network only (design section 3,
- * threat model T65; ASVS v5.0.0-15.2.2, 16.5.2). The gateway calls three methods and nothing else:
- * the round view, an enrollment and a submission, the same ones a judge's app calls. At most
+ * threat model T65; ASVS v5.0.0-15.2.2, 16.5.2). The gateway calls four methods and nothing else:
+ * the round view, an enrollment, a submission and a comment check (design F14 a), the same ones a
+ * judge's app calls. The comment check goes to the server's AI service, which checks the reviewer's
+ * signature and caps the spending exactly as for the app. At most
  * {@link #MAX_CALLS} calls run at once, and the next one is refused at once instead of queuing, so
  * a flood of web requests never piles up on the server. The round view is kept for one second. After
  * a failed call the service is looked up again through JNDI, as the judge app does (S3).
@@ -36,9 +41,14 @@ final class ServerLink {
         ScoreService lookUp() throws Exception;
     }
 
+    /** Finds the server's AI service. */
+    interface AiLookup {
+        AiService lookUp() throws Exception;
+    }
+
     @FunctionalInterface
-    private interface Call<T> {
-        T on(ScoreService service) throws Exception;
+    private interface Call<S, T> {
+        T on(S service) throws Exception;
     }
 
     static final int MAX_CALLS = 8;
@@ -49,11 +59,20 @@ final class ServerLink {
     private final Semaphore calls = new Semaphore(MAX_CALLS);
     private final Duration limit;
     private final AtomicReference<ScoreService> service = new AtomicReference<>();
+    private final AiLookup aiLookup;
+    private final AtomicReference<AiService> ai = new AtomicReference<>();
     private RoundView round;
     private long roundAtNanos;
 
     ServerLink(Lookup lookup, Duration limit, LongSupplier nanos) {
+        this(lookup, () -> {
+            throw new IllegalStateException("no AI service");
+        }, limit, nanos);
+    }
+
+    ServerLink(Lookup lookup, AiLookup aiLookup, Duration limit, LongSupplier nanos) {
         this.lookup = lookup;
+        this.aiLookup = aiLookup;
         this.limit = limit;
         this.nanos = nanos;
     }
@@ -64,7 +83,7 @@ final class ServerLink {
                 return round;
             }
         }
-        RoundView view = call(ScoreService::currentRound);
+        RoundView view = call(service, lookup::lookUp, ScoreService::currentRound);
         synchronized (this) {
             round = view;
             roundAtNanos = nanos.getAsLong();
@@ -73,30 +92,40 @@ final class ServerLink {
     }
 
     EnrollResult enroll(String code, String publicKey) throws Unavailable {
-        return call(s -> s.enroll(code, publicKey));
+        return call(service, lookup::lookUp, s -> s.enroll(code, publicKey));
     }
 
     Receipt submit(SignedScore score) throws Unavailable {
-        Receipt receipt = call(s -> s.submit(score));
+        Receipt receipt = call(service, lookup::lookUp, s -> s.submit(score));
         synchronized (this) {
             round = null; // a refusal may mean the round changed: the next view is fresh
         }
         return receipt;
     }
 
+    /** A reviewer's signed comment check, passed on unchanged; the browser asks again until it is ready. */
+    CheckAnswer checkComment(CheckRequest request) throws Unavailable {
+        return call(ai, aiLookup::lookUp, s -> s.checkComment(request));
+    }
+
+    @FunctionalInterface
+    private interface Find<S> {
+        S find() throws Exception;
+    }
+
     /**
      * Runs one call with a time limit. The place of a call that hangs is given back only when the call
      * really ends, so calls to a server that stopped answering never pile up beyond the limit.
      */
-    private <T> T call(Call<T> call) throws Unavailable {
+    private <S, T> T call(AtomicReference<S> service, Find<S> lookup, Call<S, T> call) throws Unavailable {
         if (!calls.tryAcquire()) {
             throw new Unavailable("the gateway is busy; try again in a moment");
         }
         FutureTask<T> task = new FutureTask<>(() -> {
             try {
-                ScoreService s = service.get();
+                S s = service.get();
                 if (s == null) {
-                    s = lookup.lookUp();
+                    s = lookup.find();
                     service.set(s);
                 }
                 return call.on(s);

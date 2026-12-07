@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import tn.fss.ferforge.common.crypto.Ed25519Keys;
+import tn.fss.ferforge.common.dto.CheckRequest;
 import tn.fss.ferforge.common.dto.Feedback;
 import tn.fss.ferforge.common.dto.SignedScore;
 import tn.fss.ferforge.common.grid.Grids;
@@ -86,6 +87,20 @@ final class WebInput {
         byte[] signature = signature(body);
         return new SignedScore(scoreId, roundId, teamId, judgeId, marks, new Feedback(comments, works, improve, bonus),
                 nonce, signature);
+    }
+
+    /** A reviewer's signed comment check (design F14 a): the same fields the judge app signs. */
+    static CheckRequest checkRequest(Map<String, Object> body) {
+        exactly(body, Set.of("judgeId", "requestId", "criterionId", "markTenths", "comment", "nonce", "signature"));
+        String judgeId = id(body, "judgeId");
+        String requestId = id(body, "requestId");
+        String criterionId = id(body, "criterionId");
+        if (!(body.get("markTenths") instanceof Integer mark) || mark < 0 || mark > MAX_MARK) {
+            throw new Refused("markTenths must be a whole number of tenths from 0 to " + MAX_MARK);
+        }
+        String comment = checked(text(body, "comment", MAX_COMMENT), true, "comment");
+        String nonce = id(body, "nonce");
+        return new CheckRequest(judgeId, requestId, criterionId, mark, comment, nonce, signature(body));
     }
 
     static FeedbackRequest feedbackRequest(Map<String, Object> body) {

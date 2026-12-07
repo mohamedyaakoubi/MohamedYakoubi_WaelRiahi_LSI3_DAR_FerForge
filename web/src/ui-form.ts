@@ -5,7 +5,10 @@ import type { Grid, Team } from "./api";
 import { h, hint, icon, setChildren } from "./dom";
 import { commentNeed } from "./form";
 import type { FormInput, Problem } from "./form";
-import { LIMITS, formatPoints, reasonText } from "./rules";
+import { LIMITS, formatPoints, parsePoints, reasonText } from "./rules";
+
+/** Asks the AI whether a comment fits its mark; answers in one plain sentence. Never blocks sending. */
+export type CommentChecker = (criterionId: string, markTenths: number, comment: string) => Promise<string>;
 
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -25,6 +28,7 @@ export function buildForm(
   teams: readonly Team[],
   ownTeam: string,
   onSubmit: () => void,
+  checkComment?: CommentChecker,
 ): FormHandle {
   const errors = new Map<string, { box: HTMLElement; control: HTMLElement }>();
   let errorCount = 0;
@@ -122,6 +126,38 @@ export function buildForm(
     refreshers.set(`comment:${c.id}`, refresh);
     refresh();
 
+    // The AI only advises: its answer is shown under the comment and changes nothing (design F14 a).
+    const advice = h("p", { class: "muted small", role: "status" });
+    advice.hidden = true;
+    let checkRow: HTMLElement | null = null;
+    if (checkComment) {
+      const checkButton = h("button", { type: "button", class: "btn btn-sm" }, "Check comment");
+      checkButton.addEventListener("click", () => {
+        const parsed = parsePoints(mark.value, c.stepTenths, c.maxTenths);
+        const say = (text: string) => {
+          advice.textContent = text;
+          advice.hidden = false;
+        };
+        if (!parsed.ok) {
+          say("Type the mark first: the check compares the comment with it.");
+          return;
+        }
+        if (area.value.trim() === "") {
+          say("Write the comment first.");
+          return;
+        }
+        checkButton.disabled = true;
+        say("Checking...");
+        checkComment(c.id, parsed.tenths, area.value)
+          .then(say)
+          .catch(() => say("The check could not be done now. You can still send the evaluation."))
+          .finally(() => {
+            checkButton.disabled = false;
+          });
+      });
+      checkRow = h("div", { class: "submit-row" }, checkButton);
+    }
+
     return h(
       "div",
       { class: "criterion" },
@@ -147,6 +183,8 @@ export function buildForm(
       area,
       req,
       comError,
+      checkRow,
+      advice,
     );
   });
 

@@ -13,6 +13,7 @@ import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import tn.fss.ferforge.common.dto.BonusItem;
+import tn.fss.ferforge.common.dto.CheckAnswer;
 import tn.fss.ferforge.common.dto.Criterion;
 import tn.fss.ferforge.common.dto.EnrollResult;
 import tn.fss.ferforge.common.dto.Grid;
@@ -32,6 +33,9 @@ import tn.fss.ferforge.common.dto.TeamView;
  *   <li>{@code GET /api/record?from=N&limit=M}: public record pages (threat model T61);</li>
  *   <li>{@code POST /api/enroll}: a one-time code and the browser's public key (T69, ADR 0018);</li>
  *   <li>{@code POST /api/evaluations}: an evaluation the browser signed, passed on unchanged (T60);</li>
+ *   <li>{@code POST /api/check-comment}: a comment check the browser signed, passed on to the server's AI
+ *   service, which checks the signature and the spending caps (design F14 a, T70, T76); the browser asks
+ *   again with the same request until the answer is ready;</li>
  *   <li>{@code POST /api/challenge} and {@code POST /api/feedback}: a signed read of the team's comments (T62, T63).</li>
  * </ul>
  *
@@ -55,7 +59,8 @@ final class GatewayApi {
     private static final long MINUTE_NANOS = 60_000_000_000L;
 
     private static final Set<String> GET_PATHS = Set.of("/api/ranking", "/api/round", "/api/audit", "/api/record");
-    private static final Set<String> POST_PATHS = Set.of("/api/enroll", "/api/evaluations", "/api/challenge", "/api/feedback");
+    private static final Set<String> POST_PATHS = Set.of("/api/enroll", "/api/evaluations", "/api/challenge", "/api/feedback",
+            "/api/check-comment");
 
     private final RankingFeed feed;
     private final RecordView record;
@@ -141,11 +146,16 @@ final class GatewayApi {
                 case "/api/enroll" -> enroll(WebInput.enrollment(body), r.clientAddress());
                 case "/api/evaluations" -> ok(WebJson.write(receipt(server.submit(WebInput.evaluation(body)))));
                 case "/api/challenge" -> challenge(body);
+                case "/api/check-comment" -> ok(WebJson.write(checkAnswer(server.checkComment(WebInput.checkRequest(body)))));
                 default -> feedback(WebInput.feedbackRequest(body));
             };
         } catch (ServerLink.Unavailable e) {
             return error(503, e.getMessage());
         }
+    }
+
+    private static Map<String, Object> checkAnswer(CheckAnswer a) {
+        return Map.of("state", a.state(), "consistent", a.consistent(), "text", a.text());
     }
 
     private Answer audit() {

@@ -333,6 +333,24 @@ export async function postEvaluation(body: EvaluationBody): Promise<Receipt> {
   };
 }
 
+/** The AI's answer on one comment: still working, ready, off (not set up or busy) or refused. */
+export type CheckAnswer = { state: string; consistent: boolean; text: string };
+
+/** A signed comment check, passed by the gateway to the server's AI service (the same as the judge app's). */
+export async function postCheckComment(body: {
+  judgeId: string;
+  requestId: string;
+  criterionId: string;
+  markTenths: number;
+  comment: string;
+  nonce: string;
+  signature: string;
+}): Promise<CheckAnswer> {
+  const v = await request("POST", "/api/check-comment", body);
+  if (!isRecord(v)) throw new ApiError("The check answer is not readable.", 200);
+  return { state: str(v["state"]), consistent: bool(v["consistent"]), text: str(v["text"]) };
+}
+
 export async function postChallenge(): Promise<{ challenge: string; validSeconds: number }> {
   const v = await request("POST", "/api/challenge", {});
   if (!isRecord(v) || typeof v["challenge"] !== "string") {
