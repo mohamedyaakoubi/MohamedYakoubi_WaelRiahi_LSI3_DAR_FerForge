@@ -27,6 +27,15 @@ public interface OffsiteStore {
     /** Every comment line (for the restore). */
     List<String> commentLines() throws Exception;
 
+    /** Every comment line with its score id, as stored (an encrypted line is read back by its id). */
+    default List<CommentLine> commentRows() throws Exception {
+        List<CommentLine> rows = new java.util.ArrayList<>();
+        for (String line : commentLines()) {
+            rows.add(new CommentLine((String) tn.fss.ferforge.common.json.CanonicalJson.read(line).get("scoreId"), line));
+        }
+        return rows;
+    }
+
     /** The copy holds something other than this server's record: stop copying and say so. */
     final class OffsiteMismatch extends Exception {
         public OffsiteMismatch(String message) {

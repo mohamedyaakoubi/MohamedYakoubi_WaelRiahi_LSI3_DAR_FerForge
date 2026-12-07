@@ -20,11 +20,31 @@ public final class OffsiteConfig {
     private final String jdbcUrl;
     private final Properties properties;
     private final String event;
+    private final byte[] key; // null: no key given, so the copy stays off
 
-    private OffsiteConfig(String jdbcUrl, Properties properties, String event) {
+    private OffsiteConfig(String jdbcUrl, Properties properties, String event, byte[] key) {
         this.jdbcUrl = jdbcUrl;
         this.properties = properties;
         this.event = event;
+        this.key = key;
+    }
+
+    /** The same settings with the encryption key (FERFORGE_OFFSITE_KEY, 32 bytes in Base64). */
+    public OffsiteConfig withKey(String base64) {
+        return new OffsiteConfig(jdbcUrl, properties, event, OffsiteCrypto.parseKey(base64));
+    }
+
+    /** Whether lines can be encrypted: without a key the server sends nothing (no plain copy). */
+    public boolean hasKey() {
+        return key != null;
+    }
+
+    /** The store, every line encrypted with the key before it leaves the server. */
+    public OffsiteStore encryptedStore() {
+        if (key == null) {
+            throw new IllegalStateException("no FERFORGE_OFFSITE_KEY: the copy is not sent in plain text");
+        }
+        return new EncryptedOffsiteStore(new JdbcOffsiteStore(this), new OffsiteCrypto(key, event));
     }
 
     /** The same database for another event name (another space's rows). */
@@ -32,7 +52,7 @@ public final class OffsiteConfig {
         if (otherEvent == null || !EVENT.matcher(otherEvent).matches()) {
             throw new IllegalArgumentException("the event name must be 1 to 40 letters, digits or dashes");
         }
-        return new OffsiteConfig(jdbcUrl, properties, otherEvent);
+        return new OffsiteConfig(jdbcUrl, properties, otherEvent, key);
     }
 
     /** {@code event} names this event's rows (the event folder), so several events can share one database. */
@@ -63,7 +83,7 @@ public final class OffsiteConfig {
         properties.setProperty("socketTimeout", "30");
         String jdbcUrl = "jdbc:postgresql://" + uri.getHost() + ":" + port + path
                 + "?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory";
-        return new OffsiteConfig(jdbcUrl, properties, event);
+        return new OffsiteConfig(jdbcUrl, properties, event, null);
     }
 
     public String jdbcUrl() {

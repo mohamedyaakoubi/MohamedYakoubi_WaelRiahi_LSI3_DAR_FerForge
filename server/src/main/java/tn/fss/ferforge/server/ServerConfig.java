@@ -33,6 +33,10 @@ public record ServerConfig(Path dataDir, int registryPort, int objectPort, Strin
         Optional<OffsiteConfig> offsite = offsiteUrl.isEmpty() ? Optional.empty()
                 : Optional.of(OffsiteConfig.parse(offsiteUrl, env.getOrDefault("FERFORGE_OFFSITE_EVENT",
                         String.valueOf(dataDir.toAbsolutePath().normalize().getFileName()))));
+        String offsiteKey = env.getOrDefault("FERFORGE_OFFSITE_KEY", "").strip();
+        if (offsite.isPresent() && !offsiteKey.isEmpty()) {
+            offsite = Optional.of(offsite.get().withKey(offsiteKey)); // the copy is encrypted before it leaves (N3)
+        }
         String event = String.valueOf(dataDir.toAbsolutePath().normalize().getFileName());
         Optional<AnchorSettings> anchor = anchorSettings(env, event);
         ServerConfig config = new ServerConfig(

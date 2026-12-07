@@ -138,6 +138,21 @@ public final class JdbcOffsiteStore implements OffsiteStore {
         return lines("select line from ferforge_comments where event = ? order by score_id");
     }
 
+    @Override
+    public synchronized List<CommentLine> commentRows() throws SQLException {
+        List<CommentLine> rows = new ArrayList<>();
+        try (Connection c = connect();
+             PreparedStatement s = c.prepareStatement("select score_id, line from ferforge_comments where event = ? order by score_id")) {
+            s.setString(1, event);
+            try (ResultSet r = s.executeQuery()) {
+                while (r.next()) {
+                    rows.add(new CommentLine(r.getString(1), r.getString(2)));
+                }
+            }
+        }
+        return rows;
+    }
+
     private List<String> lines(String query) throws SQLException {
         List<String> lines = new ArrayList<>();
         try (Connection c = connect(); PreparedStatement s = c.prepareStatement(query)) {

@@ -43,6 +43,7 @@ esac
 # the receipt key made once on the organizer's laptop, so a machine rebuilt after a lost disk keeps
 # the key every judge's app has pinned (threat model T33, failure rows 4i).
 OFFSITE_URL=$(meta ferforge-offsite-url)
+OFFSITE_KEY=$(meta ferforge-offsite-key) # encrypts the off-site copy before it leaves (never printed)
 SERVER_KEY=$(meta ferforge-server-key)
 SERVER_KEY_PUBLIC=$(meta ferforge-server-key-public)
 # Slice S6, optional and secret (never printed): the Hedera testnet account that pays, the anchor
@@ -92,6 +93,7 @@ if [ -n "$IMAGE" ]; then
     -e FERFORGE_RMI_HOSTNAME="$TS_IP" \
     -e FERFORGE_ORGANIZER_CODE="$ORGANIZER_CODE" \
     -e FERFORGE_OFFSITE_URL="$OFFSITE_URL" \
+    -e FERFORGE_OFFSITE_KEY="$OFFSITE_KEY" \
     -e FERFORGE_HEDERA_OPERATOR_ID="$HEDERA_OPERATOR_ID" \
     -e FERFORGE_HEDERA_OPERATOR_KEY="$HEDERA_OPERATOR_KEY" \
     -e FERFORGE_HEDERA_TOPIC="$HEDERA_TOPIC" \
@@ -99,7 +101,7 @@ if [ -n "$IMAGE" ]; then
     -e FERFORGE_AI_PROJECT="$AI_PROJECT" \
     -e FERFORGE_BRIDGE="$BRIDGE" \
     "$IMAGE"
-  unset HEDERA_OPERATOR_KEY HEDERA_SUBMIT_KEY
+  unset HEDERA_OPERATOR_KEY HEDERA_SUBMIT_KEY OFFSITE_KEY
   # The server's start line (ports, record size, key fingerprint; never a code) goes to the serial
   # console: wait for it, up to two minutes, instead of guessing how long the start takes.
   for _ in $(seq 1 60); do

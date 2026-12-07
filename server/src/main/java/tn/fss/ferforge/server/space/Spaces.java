@@ -27,7 +27,7 @@ import tn.fss.ferforge.server.core.Clock;
 import tn.fss.ferforge.server.core.Engine;
 import tn.fss.ferforge.server.core.SpaceRegistry;
 import tn.fss.ferforge.server.fairness.FairnessService;
-import tn.fss.ferforge.server.offsite.JdbcOffsiteStore;
+import tn.fss.ferforge.server.offsite.OffsiteConfig;
 import tn.fss.ferforge.server.offsite.OffsiteCopy;
 import tn.fss.ferforge.server.presence.PresenceListener;
 
@@ -80,8 +80,12 @@ public final class Spaces implements SpaceRegistry, AutoCloseable {
         space.services(helpers, aiWorkers, fairness);
         String event = SpaceIds.eventName(baseEvent, id);
         // the off-site copy and the anchors run after the receipts, on their own threads (N3, F11)
-        space.offsite = config.offsite().map(o -> OffsiteCopy.start(space.journal, space.feedback,
-                new JdbcOffsiteStore(o.forEvent(SpaceIds.eventName(o.event(), id))))).orElse(null);
+        // only encrypted: without a key the copy stays off rather than send the comments in plain text
+        space.offsite = config.offsite().filter(OffsiteConfig::hasKey).map(o -> OffsiteCopy.start(space.journal, space.feedback,
+                o.forEvent(SpaceIds.eventName(o.event(), id)).encryptedStore())).orElse(null);
+        if (config.offsite().isPresent() && !config.offsite().get().hasKey()) {
+            System.out.println("Off-site copy: off for space " + id + ": FERFORGE_OFFSITE_KEY is not set, and the copy is never sent in plain text");
+        }
         space.anchors = config.anchor().map(a -> AnchorWorker.start(space.journal, SpaceIds.eventName(a.event(), id),
                 HederaAnchorSender.testnet(a.operatorId(), a.operatorKey(), a.topic(), a.submitKey()))).orElse(null);
         if (space.engine.roundView().roundId().isEmpty()) {

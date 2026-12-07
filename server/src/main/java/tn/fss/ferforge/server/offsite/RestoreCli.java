@@ -5,7 +5,7 @@ import java.nio.file.Path;
 /**
  * Restores an event's files from the off-site copy into an empty folder (design N7):
  * {@code java -cp ferforge-server.jar tn.fss.ferforge.server.offsite.RestoreCli FOLDER}, with
- * {@code FERFORGE_OFFSITE_URL} and {@code FERFORGE_OFFSITE_EVENT} set. Prints what was restored, never
+ * {@code FERFORGE_OFFSITE_URL}, {@code FERFORGE_OFFSITE_EVENT} and the copy's key {@code FERFORGE_OFFSITE_KEY} set. Prints what was restored, never
  * the address or the password. Exit code 0 when restored, 1 when the copy does not verify or the
  * folder is not empty, 2 when the copy cannot be read.
  */
@@ -16,13 +16,14 @@ public final class RestoreCli {
     public static void main(String[] args) {
         String url = System.getenv("FERFORGE_OFFSITE_URL");
         String event = System.getenv("FERFORGE_OFFSITE_EVENT");
-        if (args.length != 1 || url == null || event == null) {
-            System.err.println("usage: FERFORGE_OFFSITE_URL=... FERFORGE_OFFSITE_EVENT=... java -cp ferforge-server.jar "
-                    + "tn.fss.ferforge.server.offsite.RestoreCli EMPTY-FOLDER");
+        String key = System.getenv("FERFORGE_OFFSITE_KEY");
+        if (args.length != 1 || url == null || event == null || key == null) {
+            System.err.println("usage: FERFORGE_OFFSITE_URL=... FERFORGE_OFFSITE_EVENT=... FERFORGE_OFFSITE_KEY=... java -cp "
+                    + "ferforge-server.jar tn.fss.ferforge.server.offsite.RestoreCli EMPTY-FOLDER");
             System.exit(2);
         }
         try {
-            JdbcOffsiteStore store = new JdbcOffsiteStore(OffsiteConfig.parse(url, event));
+            OffsiteStore store = OffsiteConfig.parse(url, event).withKey(key).encryptedStore(); // lines decrypt here
             Restore.Result result = Restore.into(Path.of(args[0]), store.recordLines(), store.commentLines());
             System.out.println(result.describe());
             System.exit(0);
