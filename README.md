@@ -49,15 +49,14 @@
 | For | It lets them |
 |---|---|
 | An organizer | Create the event, give out one-time codes, open and close rounds, see who is online, run the fairness analysis, and choose the ranking that counts, all from the organizer console |
-| A judge | Score teams from a desktop app, with a signed receipt for each score |
-| A classmate in a peer review | Score other teams from a browser with nothing to install, and read the comments about their own team after the round |
+| A scorer (a jury member, or a student in a peer review) | Score teams with a one-time code, from a browser with nothing to install or from the judge app, with a signed receipt for each score; in a peer review, read the comments about their own team after the round |
 | Everyone in the room | Follow the live ranking on the projector |
 | Anyone | Follow the ranking on the public page, and check the record with a free tool, with no password and no server |
 
 - **Signed scores.** Every evaluation is signed with the judge's own key (Ed25519, a digital signature method). The server answers with a signed receipt.
 - **A record that shows changes.** Each record entry holds the fingerprint (SHA-256 hash) of the entry before it, a hash chain. The latest fingerprint is published on the Hedera testnet, a public ledger, so even a record rebuilt from scratch fails the audit.
 - **The server's clock decides.** Deadlines are measured on the server, never on a judge's laptop.
-- **Nothing lost when the network stops.** Evaluations wait on the laptop and leave by themselves when the server is back, and each counts once.
+- **Nothing lost when the network stops.** A signed evaluation waits on the scorer's device (the judge app sends it by itself when the server is back; the browser keeps it for **Send again**), and each counts once.
 - **A fairness check.** A Python service estimates how strict each judge is and how certain each rank is. It only raises flags; the organizer decides, and the choice is recorded.
 - **AI helpers that only advise.** Gemini points out a comment that does not fit its score, and drafts summaries the organizer approves. It never changes a score or a ranking, and its spending is capped in the server.
 
@@ -109,21 +108,26 @@ Security is described in [SECURITY.md](SECURITY.md).
 
 ## Use it for a real event
 
-Fer forgé runs two kinds of event on the same server:
+Fer forgé has three roles, and the server enforces them:
 
-- **A live jury.** Jury members score each team on their own laptop, in the **judge app**, while the teams present. The ranking moves live on the room's projector. Example: a hackathon final or a project defence.
-- **A class peer review.** After hand-in, students grade other teams' projects with the teacher's grid, in a browser, on the public page. Nothing to install.
+- **The organizer** runs the event from the **organizer console**: the teams, the grid, the one-time codes, the round, the results. The organizer never scores.
+- **A scorer** grades teams with the event's grid. The server has one kind of scorer. Whether they are a jury member at a hackathon or a student in a class peer review depends only on the event the organizer created and on who got a code. Each evaluation is signed with the scorer's own key, so the organizer cannot write or change a score in their name, and the server refuses a scorer's evaluation of their own team.
+- **Viewers** follow the live ranking and the audit status on the public page.
 
-In both, one **organizer** runs the event from the **organizer console**: teams, one-time codes, the round, the results. The organizer never scores. Each evaluation is signed with its author's own key, so whoever runs the event cannot write or change a score in someone else's name.
+A scorer gets a one-time code from the organizer, then scores in one of two ways. Both reach the same server check (`enrollJudge`, then the same signature, deadline and own-team checks), and the same code works in either, on one device only: the code binds to the first key that uses it.
 
-| Person | Live jury | Class peer review | Gets |
-|---|---|---|---|
-| Teacher, or whoever runs the event | Organizer | Organizer | `FerForgeConsole.zip` |
-| Jury members | Judges | Not involved | `FerForgeJudge.zip` |
-| Students | Viewers | Peer reviewers | A browser |
-| The room's projector PC | Room screen | Not needed | `FerForgeProjector.zip` |
+| | In a browser, on the public page | In the judge app (`FerForgeJudge.zip`) |
+|---|---|---|
+| Install | Nothing | The app, and an invitation to the private network (Tailscale) |
+| Path to the server | HTTPS through a Cloudflare tunnel to the web gateway, which calls the server through RMI | RMI straight to the server, over the private network |
+| Scorer's key | Ed25519 made by the browser (WebCrypto), not extractable, kept in the browser's storage | Ed25519 made by the app, kept in the `.ferforge` folder of the user folder |
+| Network drops | The signed evaluation stays in the browser; the scorer presses **Send again** | The signed evaluation stays in the app's outbox; a background loop sends it when the server answers |
+| Presence | None: the organizer sees "never seen" | A signed UDP heartbeat every 2 seconds: the organizer sees "here" or "away" |
+| Comment check by AI | No | **Check comment** |
+| Live ranking | WebSocket from the gateway, which listens to the JMS topic | Not shown in the app (it is on the room's projector and the public page) |
+| Best for | Many scorers who will not install anything (a class peer review) | Few scorers in a room, on an unreliable network, with the organizer watching who is present (a live jury) |
 
-The three apps are on the [latest release](../../releases/latest), with `SHA256SUMS.txt` to check them (see [the app folders](#run-it) below). The apps reach the server over a private network (Tailscale); browsers do not need it.
+The other two apps: the organizer needs `FerForgeConsole.zip`, and a room with a projector runs `FerForgeProjector.zip`, which shows the ranking through JMS. The three apps are on the [latest release](../../releases/latest), with `SHA256SUMS.txt` to check them (see [the app folders](#run-it) below), and all three reach the server over the private network.
 
 The organizer also needs the server's address and the **bootstrap code**: a one-time code chosen by whoever started the server, used once to tie the console to the organizer role.
 
@@ -140,20 +144,20 @@ Then work through the four tabs in order.
 3. **Round.** Type a round id (for example `R1`) and its length in minutes, hours or days, up to 30 days. Optionally type a number of reviewers per team: the server then plans who reviews whom, and nobody gets their own team. Press **Open**. **Extend** gives more time, with a reason that is recorded. Mark a team **late** or **on time** for the grid's deadline point. **Close** ends the round early; otherwise the server's clock closes it.
 4. **Results.** Press **Run the fairness analysis**: the flags appear on the right, and nothing is changed. **Save the report...** keeps the full analysis. After the close, choose the **raw** or **adjusted** ranking with a reason and press **Record this choice**. The AI buttons write a plain-words summary of the results, and a draft summary of the comments each team received; read the draft, then press **Approve it for the team**.
 
-### Judge: the desktop app
+### Scorer in the judge app
 
 1. Start the judge app, type the server's address and press **Connect**.
 2. Type your one-time code and press **Enroll**. Your app makes your key and remembers the server's key: a server with another key is refused.
 3. Pick a team, fill in the form and press **Sign and send**. A comment is required for a mark of 0, a full mark, or a mark below half the criterion's maximum.
 4. Each evaluation of the round shows its state: **Received** (recorded, receipt verified), **Waiting** (saved on the laptop, sent when the server is back), **Refused** (with the reason) or **Not verified** (tell the organizer).
 
-### Peer reviewer: the web page
+### Scorer in a browser
 
 <img src="docs/images/web-peer.png" alt="The public page's Peer review tab: a field for the 24-letter one-time code and the button Enroll this browser" width="60%">
 
-1. Open the public page and go to **Peer review**.
+1. Open the public page and go to the **Peer review** tab (its name on the page, whatever the event).
 2. Type your one-time code and press **Enroll this browser**. Your browser makes a private key that never leaves it.
-3. Choose a team (never your own) and fill in the teacher's grid. A comment is required for a score of 0, a full mark, or below half the maximum. The final comment has two required parts, **What works** and **What to improve**.
+3. Choose a team (never your own) and fill in the event's grid. A comment is required for a score of 0, a full mark, or below half the maximum. The final comment has two required parts, **What works** and **What to improve**.
 4. Press **Sign and send**. After the round closes, the same page shows the comments about your own team, without reviewer names.
 
 ### Viewers
