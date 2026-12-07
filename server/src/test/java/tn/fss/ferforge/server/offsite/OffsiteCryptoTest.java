@@ -32,16 +32,28 @@ class OffsiteCryptoTest {
     private static final String LINE = "{\"payload\":{\"judgeId\":\"rev-01\",\"teamId\":\"team-03\",\"marks\":{\"subject\":25}},\"type\":\"score\"}";
     private static final String WORDS = "{\"comments\":{\"subject\":\"Clear and well argued\"},\"scoreId\":\"s-1\",\"works\":\"The demo\"}";
 
+    /** Whether the stored line, as text or as its decoded bytes, holds this piece of the plain line. */
+    private static boolean holds(String stored, String piece) {
+        if (stored.contains(piece)) {
+            return true;
+        }
+        String raw = new String(Base64.getDecoder().decode(stored.substring(OffsiteCrypto.PREFIX.length())),
+                java.nio.charset.StandardCharsets.ISO_8859_1);
+        return raw.contains(piece);
+    }
+
     @Test
     void aLineGoesOutUnreadableAndComesBackWhole() {
         String sealed = crypto.record(7, LINE);
         assertTrue(sealed.startsWith(OffsiteCrypto.PREFIX));
-        for (String secretPart : List.of("rev-01", "team-03", "subject", "25")) {
-            assertFalse(sealed.contains(secretPart), "the database sees no " + secretPart);
+        // the stored text is Base64 of random-looking bytes, which can hold any short run of letters or
+        // digits by chance; so the check looks inside the decoded bytes for whole pieces of the line
+        for (String secretPart : List.of("\"judgeId\":\"rev-01\"", "\"teamId\":\"team-03\"", "\"marks\":{\"subject\":25}")) {
+            assertFalse(holds(sealed, secretPart), "the database sees no " + secretPart);
         }
         assertEquals(LINE, crypto.openRecord(7, sealed));
         String words = crypto.comment("s-1", WORDS);
-        assertFalse(words.contains("argued"));
+        assertFalse(holds(words, "Clear and well argued"));
         assertEquals(WORDS, crypto.openComment("s-1", words));
     }
 
