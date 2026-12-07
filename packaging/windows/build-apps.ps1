@@ -21,7 +21,7 @@ param(
     [string]$Jdk = $(if ($env:FERFORGE_JDK) { $env:FERFORGE_JDK } else { $env:JAVA_HOME }),
     [string]$Docker = 'C:\Program Files\Docker\Docker\resources\bin\docker.exe',
     [string]$Python = $(if ($env:FERFORGE_PYTHON) { $env:FERFORGE_PYTHON } else { 'python' }),
-    [string]$AppVersion = '0.1.0'
+    [string]$AppVersion = '0.2.0'
 )
 $ErrorActionPreference = 'Stop'
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
