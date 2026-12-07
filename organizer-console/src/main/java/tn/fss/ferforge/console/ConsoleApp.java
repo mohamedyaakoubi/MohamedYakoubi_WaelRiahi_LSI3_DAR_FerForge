@@ -271,6 +271,10 @@ public final class ConsoleApp extends Application {
                 section("Fairness", new VBox(8, new HBox(8, fairness, button("Save the report...", () -> saveReport(stage))),
                         hint("Flags are reasons to look, never verdicts. Nothing is changed."),
                         choose, button("Record this choice (after the close)", this::chooseRanking))),
+                section("Reviews by reviewer", new VBox(8, new HBox(8, button("Show who reviewed whom", this::showReviews),
+                        button("Save as CSV...", () -> saveReviews(stage))),
+                        hint("Each reviewer, their own team, the teams they scored, the marks and the words: to grade a peer "
+                                + "review or read a jury's work. Only you see this; teams never see who reviewed them."))),
                 section("AI helpers", new VBox(8, button("Summary of the fairness results in plain words", this::summary),
                         label("Comments received by a team"), digestTeam,
                         new HBox(8, button("Draft the summary", this::draftDigest), button("Approve it for the team", this::approveDigest)),
@@ -610,6 +614,46 @@ public final class ConsoleApp extends Application {
         }
         command("choose-ranking", Map.of("roundId", roundId.getText().trim(), "ranking", rankingKind.getValue(),
                 "reportHash", reportHash, "reason", rankingReason.getText().trim()), "the " + rankingKind.getValue() + " ranking counts");
+    }
+
+    private void showReviews() {
+        ConsoleConnection link = connected();
+        if (link == null) {
+            return;
+        }
+        background(() -> {
+            CommandResult result = link.send("reviews", Map.of());
+            Platform.runLater(() -> output.setText(Reviews.text(result)));
+        });
+    }
+
+    private void saveReviews(Stage stage) {
+        ConsoleConnection link = connected();
+        if (link == null) {
+            return;
+        }
+        FileChooser chooser = new FileChooser();
+        chooser.setInitialFileName("reviews.csv");
+        File file = chooser.showSaveDialog(stage);
+        if (file == null) {
+            return;
+        }
+        background(() -> {
+            CommandResult result = link.send("reviews", Map.of());
+            String message;
+            if (!result.ok()) {
+                message = "Refused: " + result.message();
+            } else {
+                try {
+                    java.nio.file.Files.writeString(file.toPath(), Reviews.csv(result));
+                    message = result.message() + " saved to " + file.getName();
+                } catch (java.io.IOException e) {
+                    message = "The file could not be written: " + e.getMessage();
+                }
+            }
+            String shown = message;
+            Platform.runLater(() -> status.setText(shown));
+        });
     }
 
     private void summary() {

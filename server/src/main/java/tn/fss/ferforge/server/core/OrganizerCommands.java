@@ -109,6 +109,7 @@ final class OrganizerCommands {
                 case "close-round" -> closeRound(args, command.seq());
                 case "status" -> status();
                 case "progress" -> progress();
+                case "reviews" -> reviews();
                 case "plan" -> plan(args);
                 case "fairness" -> fairness(args);
                 case "summary" -> fairness(args); // the same check: a known round
@@ -407,6 +408,39 @@ final class OrganizerCommands {
             data.put("missing", String.valueOf(Math.max(0, expected - done)));
         }
         return CommandResult.done("status", data);
+    }
+
+    /**
+     * Who reviewed whom, for the organizer only (to grade a peer review, or to read a jury's work):
+     * one line per evaluation of the current event, by reviewer, with their own team, the team they
+     * scored, the marks and the words. Teams and the public never get this: their views drop the
+     * reviewer's id. Each line is canonical JSON under "review:NNNN", in reviewer, round and team order.
+     */
+    private CommandResult reviews() {
+        EventState.EventInfo event = state.requireEvent();
+        java.util.List<tn.fss.ferforge.common.dto.SignedScore> scores = new ArrayList<>(scoring.accepted(state::roundInEvent));
+        scores.sort(java.util.Comparator.comparing(tn.fss.ferforge.common.dto.SignedScore::judgeId)
+                .thenComparing(tn.fss.ferforge.common.dto.SignedScore::roundId).thenComparing(tn.fss.ferforge.common.dto.SignedScore::teamId));
+        Map<String, String> data = new LinkedHashMap<>();
+        int n = 0;
+        for (tn.fss.ferforge.common.dto.SignedScore s : scores) {
+            String ownTeam = enrollment.judge(s.judgeId()).map(Enrollment.Judge::ownTeam).orElse("");
+            Map<String, Object> line = new LinkedHashMap<>();
+            line.put("reviewer", s.judgeId());
+            line.put("ownTeam", ownTeam);
+            line.put("ownTeamName", ownTeam.isEmpty() || !event.teams().containsKey(ownTeam) ? "" : event.teams().get(ownTeam).name());
+            line.put("round", s.roundId());
+            line.put("team", s.teamId());
+            line.put("teamName", event.teams().containsKey(s.teamId()) ? event.teams().get(s.teamId()).name() : s.teamId());
+            line.put("totalTenths", s.marksTotalTenths() + event.grid().bonusTenths(s.feedback().bonus().size()));
+            line.put("marks", s.marks());
+            line.put("comments", s.feedback().comments() == null ? Map.of() : s.feedback().comments());
+            line.put("works", s.feedback().works() == null ? "" : s.feedback().works());
+            line.put("improve", s.feedback().improve() == null ? "" : s.feedback().improve());
+            line.put("bonus", s.feedback().bonus() == null ? Map.of() : s.feedback().bonus());
+            data.put(String.format(java.util.Locale.ROOT, "review:%04d", ++n), tn.fss.ferforge.common.json.CanonicalJson.write(line));
+        }
+        return CommandResult.done(n + " evaluations in this event", data);
     }
 
     /** For the console (F17): per enrolled judge, evaluations done and owed in the current round (the plan's teams, or all but their own). */

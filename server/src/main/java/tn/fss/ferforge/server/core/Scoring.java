@@ -177,6 +177,12 @@ final class Scoring {
                 && Arrays.equals(a.signature(), b.signature());
     }
 
+    /** Every accepted evaluation of the rounds kept, in record order (for the organizer's reviews view). */
+    java.util.List<SignedScore> accepted(java.util.function.Predicate<String> round) {
+        return scoresById.values().stream().filter(s -> round.test(s.roundId()))
+                .sorted(java.util.Comparator.comparingLong(s -> receiptsById.get(s.scoreId()).position())).toList();
+    }
+
     /** Rebuilds one accepted evaluation from the record and its words; a missing or changed text stops the start (T27). */
     @SuppressWarnings("unchecked")
     void replay(Map<String, Object> p, Journal.Entry e) {
