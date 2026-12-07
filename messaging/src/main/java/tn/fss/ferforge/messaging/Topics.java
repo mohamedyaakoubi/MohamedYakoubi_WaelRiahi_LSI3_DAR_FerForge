@@ -23,12 +23,4 @@ public final class Topics {
     public static String presence(String spaceId) {
         return SpaceIds.MAIN.equals(SpaceIds.orMain(spaceId)) ? PRESENCE : PRESENCE + "." + spaceId;
     }
-
-    /** The space a topic name belongs to, or null if it is not a ranking topic. */
-    public static String spaceOfRanking(String topic) {
-        if (RANKING.equals(topic)) {
-            return SpaceIds.MAIN;
-        }
-        return topic != null && topic.startsWith(RANKING + ".") ? topic.substring(RANKING.length() + 1) : null;
-    }
 }
