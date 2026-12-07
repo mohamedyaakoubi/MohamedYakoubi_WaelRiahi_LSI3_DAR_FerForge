@@ -93,7 +93,7 @@ Two groups of people. The few who **run** an event install an app and join the p
 
 | Person | Uses | Reaches the cloud machine through | Installs |
 |---|---|---|---|
-| Organizer (for peer review: the teacher) | organizer tool or the organizer console | private network: RMI for commands, JMS for presence and the ranking | Java app and Tailscale |
+| Organizer (for peer review: the teacher) | organizer tool or the organizer console | private network: RMI for commands and presence, JMS for the ranking | Java app and Tailscale |
 | Judge (a jury member scoring teams) | judge app | private network, RMI | Java app and Tailscale |
 | Room screen (the projector in the room) | projector app | private network, JMS | Java app and Tailscale |
 | Peer (a student reviewing another team) | peer-review form on the public page | the public page, HTTPS | nothing |
@@ -122,7 +122,7 @@ The desktop side exists because the course's technologies (RMI, JMS, CORBA, sock
 ## 6. Interfaces (first version, completed slice by slice)
 
 - RMI: `ScoreService` (enroll, current round, submit a signed evaluation) and `OrganizerService` (bind the organizer's key once, then signed commands: create-event, issue-codes, revoke-code, set-on-time, open-round, extend-round, close-round, status, progress, plan, fairness, choose-ranking), exported on fixed ports and registered under JNDI names. The calls travel inside the private network's WireGuard encryption; RMI has no TLS of its own (ADR 0020). Each judge has an allowance of calls on `ScoreService` and on the AI service (T76): a call over it is answered "wait" at once, and the judge app keeps the evaluation waiting.
-- JMS topics: ranking (the broker keeps its last message, so a screen that starts or reconnects catches up at once: ADR 0013), presence (who is online and the refused heartbeats, every 2 seconds; also kept by the broker), rounds, audit head; JSON text messages only. Only the server may publish: its publisher logs in with a password made at random at each start, and every other connection may only read (T77).
+- JMS topics: the ranking of each space (`ferforge.ranking`, `ferforge.ranking.<space>`; the broker keeps its last message, so a screen that starts or reconnects catches up at once: ADR 0013); JSON text messages only. Only the server may publish: its publisher logs in with a password made at random at each start (T77). Anonymous connections may read the ranking topics and nothing else. Presence (who is online, the refused heartbeats) is the organizer's alone, so it goes on no topic: the console asks for it every 2 seconds with the signed `presence` command over RMI (T117).
 - UDP heartbeat (slice S4): judge id, sequence number and an Ed25519 signature made with the judge's enrollment key, at most 512 bytes, to port 9876 on the private network, every 2 seconds. It carries no time from the laptop: the server dates it with its own monotonic clock, and the sequence number only has to grow (ADR 0015, which replaces the HMAC of the first version).
 - TCP bridge protocol: one JSON request and one JSON answer per line, at most 4 MiB each: `{"op":"ping"}` or `{"op":"analyse","request":{...}}`, answered by `{"ok":true,...}` or `{"ok":false,"error":"..."}` (section 14).
 - CORBA IDL: module `FerForge` with the analysis interface `FairnessService`, in `idl/FerForge.idl`, the only copy of the contract (ADR 0017).
@@ -179,7 +179,7 @@ What each kind of data is, where it lives and how it is protected (ASVS v5.0.0-1
 | Marks and ticked bonus boxes | The record | Anyone who runs the audit | Signed by the judge, chained, anchored | The event and its audit |
 | Judge ids | The record | Anyone who runs the audit | Pseudonyms chosen by the organizer; names never reach the server | The event |
 | The off-site copy (record and comments) | Neon (PostgreSQL), one row per record and per score's comments, keyed by the event | The project's owner | TLS with the certificate checked; the address and password only in the machine's settings, never logged; codes are never in it (only their fingerprints); a restore checks everything before writing | The event, then deleted with the project |
-| Presence (who is online, seconds since last seen, refused heartbeats) | The server's memory, sent every 2 seconds on the presence topic | The organizer's console, on the private network | Never written to the record; heartbeats are signed, so nobody can make an absent judge look present | Live only: empty after a restart |
+| Presence (who is online, seconds since last seen, refused heartbeats) | The server's memory, per space | That space's organizer only, through the signed `presence` command every 2 seconds | Never written to the record; heartbeats are signed, so nobody can make an absent judge look present | Live only: empty after a restart |
 | A web reviewer's private key | The reviewer's browser (IndexedDB), as a key no script can read out | Nobody; the page can only sign with it | Made in the browser, never sent (ADR 0018) | Until the browser's storage is cleared |
 | The words of a web evaluation | The reviewer's browser until the receipt, then the server's feedback store | The reviewer, the organizer, then the team it is about | Deleted from the browser once the receipt is checked | In the browser until the receipt |
 | Receipts | The judge's outbox | The judge | Signed by the server: the judge's proof | Kept |
@@ -193,7 +193,7 @@ What each kind of data is, where it lives and how it is protected (ASVS v5.0.0-1
 - **Neon is slow or down.** The copy runs after the receipts on its own thread, so judges never wait for it; it tries again, waiting up to 60 s, and catches up (S5).
 - **The machine's disk is lost.** The restore rebuilds the record and the comments from Neon, checked, into a new folder; the receipt key comes from the organizer's laptop through the machine's settings, so the judges' apps accept the rebuilt server (S5).
 - **A judge's laptop sleeps, or its heartbeats are lost.** UDP promises no delivery, so one lost heartbeat changes nothing: a judge shows "away" only after 6 seconds without one (three missed), with the seconds since the last one (S4).
-- **The organizer's console loses the broker.** It reconnects like the screens, says so in its footer, and catches up from the broker's last presence picture and ranking (S4).
+- **The organizer's console loses the broker.** It reconnects like the screens, says so in its footer, and catches up from the broker's last ranking; presence comes back with the next signed `presence` command (S4).
 - **The fairness service or the bridge is down or slow.** Only the organizer's `fairness` command fails, with a plain reason; judges, rankings and the record do not use this path (S7).
 
 ## 13. Web gateway and public page (slice S9)

@@ -7,7 +7,7 @@
     <parent>
         <groupId>tn.fss.ferforge</groupId>
         <artifactId>ferforge-parent</artifactId>
-        <version>0.2.0-SNAPSHOT</version>
+        <version>0.2.1-SNAPSHOT</version>
     </parent>
 
     <artifactId>ferforge-load-test</artifactId>
@@ -39,6 +39,12 @@
         <dependency>
             <groupId>tn.fss.ferforge</groupId>
             <artifactId>ferforge-messaging</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <!-- presence is the organizer's alone: the load test asks for it as the console does -->
+            <groupId>tn.fss.ferforge</groupId>
+            <artifactId>ferforge-organizer-app</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>

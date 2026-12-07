@@ -69,8 +69,7 @@ final class BrokerSetup {
     static PolicyMap catchUpPolicy() {
         PolicyMap policies = new PolicyMap();
         // each space (tenant) has its own pair of topics, under the main space's names (Topics.ranking(space))
-        policies.setPolicyEntries(List.of(keepsLastMessage(Topics.RANKING), keepsLastMessage(Topics.PRESENCE),
-                keepsLastMessage(Topics.RANKING + ".>"), keepsLastMessage(Topics.PRESENCE + ".>")));
+        policies.setPolicyEntries(List.of(keepsLastMessage(Topics.RANKING), keepsLastMessage(Topics.RANKING + ".>")));
         PolicyEntry others = new PolicyEntry();
         others.setTopic(">");
         limitsBacklog(others);
@@ -108,7 +107,7 @@ final class BrokerSetup {
         broker.getSystemUsage().getMemoryUsage().setLimit(memoryBytes);
         broker.getSystemUsage().getTempUsage().setLimit(TEMP_LIMIT_BYTES);
         broker.setDestinationPolicy(catchUpPolicy());
-        broker.setDestinations(new ActiveMQDestination[] {new ActiveMQTopic(Topics.RANKING), new ActiveMQTopic(Topics.PRESENCE)});
+        broker.setDestinations(new ActiveMQDestination[] {new ActiveMQTopic(Topics.RANKING)});
         broker.setPlugins(new BrokerPlugin[] {authentication(publisherPassword), new AuthorizationPlugin(authorization())});
         return broker;
     }
@@ -124,17 +123,28 @@ final class BrokerSetup {
 
     private static DefaultAuthorizationMap authorization() {
         try {
+            // only the rankings are public; any other ferforge topic is the server's alone (threat model T117)
             AuthorizationEntry events = new AuthorizationEntry();
             events.setTopic("ferforge.>");
-            events.setRead(PUBLISHERS + "," + ANONYMOUS);
+            events.setRead(PUBLISHERS);
             events.setWrite(PUBLISHERS);
             events.setAdmin(PUBLISHERS);
+            AuthorizationEntry rankings = new AuthorizationEntry();
+            rankings.setTopic(Topics.RANKING);
+            rankings.setRead(PUBLISHERS + "," + ANONYMOUS);
+            rankings.setWrite(PUBLISHERS);
+            rankings.setAdmin(PUBLISHERS);
+            AuthorizationEntry spaceRankings = new AuthorizationEntry();
+            spaceRankings.setTopic(Topics.RANKING + ".>");
+            spaceRankings.setRead(PUBLISHERS + "," + ANONYMOUS);
+            spaceRankings.setWrite(PUBLISHERS);
+            spaceRankings.setAdmin(PUBLISHERS);
             AuthorizationEntry advisories = new AuthorizationEntry();
             advisories.setTopic("ActiveMQ.Advisory.>");
             advisories.setRead(PUBLISHERS + "," + ANONYMOUS);
             advisories.setWrite(PUBLISHERS + "," + ANONYMOUS);
             advisories.setAdmin(PUBLISHERS + "," + ANONYMOUS);
-            List<DestinationMapEntry> entries = List.of(events, advisories);
+            List<DestinationMapEntry> entries = List.of(events, rankings, spaceRankings, advisories);
             return new DefaultAuthorizationMap(entries);
         } catch (Exception e) {
             throw new IllegalStateException("the broker's access rules could not be built", e);

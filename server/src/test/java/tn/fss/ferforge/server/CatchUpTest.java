@@ -32,6 +32,9 @@ class CatchUpTest {
 
     @AfterEach
     void stop() throws Exception {
+        if (broker == null) {
+            return; // a test of the policy alone starts no broker
+        }
         broker.stop();
         broker.waitUntilStopped();
     }
@@ -103,12 +106,11 @@ class CatchUpTest {
     }
 
     @Test
-    void onlyTheRankingTopicKeepsItsLastMessage() throws Exception {
-        start(BrokerSetup.broker("catch-up-" + System.nanoTime(), PASSWORD));
-        publish("ferforge.other", 1);
-        BlockingQueue<Long> received = new LinkedBlockingQueue<>();
-        try (EventSubscriber late = subscribe("ferforge.other", received)) {
-            assertNull(received.poll(1, TimeUnit.SECONDS));
+    void onlyTheRankingTopicsKeepTheirLastMessage() {
+        // another ferforge topic is the server's alone (T117), so the rule is checked on the policy itself
+        for (String topic : List.of("ferforge.other", Topics.PRESENCE, Topics.presence("dar-class"))) {
+            var entry = BrokerSetup.catchUpPolicy().getEntryFor(new org.apache.activemq.command.ActiveMQTopic(topic));
+            assertNull(entry.getSubscriptionRecoveryPolicy(), topic + " keeps no last message");
         }
     }
 }

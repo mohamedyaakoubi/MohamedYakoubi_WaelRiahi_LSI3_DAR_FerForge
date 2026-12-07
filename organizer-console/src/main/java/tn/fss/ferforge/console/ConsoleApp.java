@@ -59,7 +59,7 @@ import tn.fss.ferforge.ui.Tone;
  * grid picked from a list), issue the codes, run the round, and read the results (fairness flags,
  * the ranking choice, the AI summary and the comment digests). Nobody types a command or a file. Every action is a command signed with the organizer's key,
  * as with the command-line tool (threat model T15, T42); codes go to a file the organizer chooses,
- * never to the screen (T16). Presence arrives through JMS, reconnecting by itself. Calls to the
+ * never to the screen (T16). The ranking arrives through JMS, reconnecting by itself; presence through a signed command every 2 s (T117). Calls to the
  * server run one at a time on a thread of their own, never on the screen thread, and look the
  * server up again after a failure ({@link ConsoleConnection}). With {@code FERFORGE_HOST} set, the
  * console connects at start, as the projector does.
@@ -120,6 +120,7 @@ public final class ConsoleApp extends Application {
         return thread;
     });
     private final AtomicBoolean refreshPending = new AtomicBoolean();
+    private final AtomicBoolean presencePending = new AtomicBoolean();
     private volatile boolean roundFieldFilled;
     private volatile ConsoleFeeds feeds;
     private volatile PresenceEvent presence = new PresenceEvent(List.of(), Map.of());
@@ -332,6 +333,10 @@ public final class ConsoleApp extends Application {
         Timeline refresh = new Timeline(new KeyFrame(Duration.seconds(10), e -> refresh()));
         refresh.setCycleCount(Timeline.INDEFINITE);
         refresh.play();
+        // who is here, every 2 s, through a signed command: it is this organizer's alone (threat model T117)
+        Timeline here = new Timeline(new KeyFrame(Duration.seconds(2), e -> askPresence()));
+        here.setCycleCount(Timeline.INDEFINITE);
+        here.play();
         stage.setTitle("Fer forgé: organizer console");
         stage.setMinWidth(980);
         stage.setMinHeight(640);
@@ -340,6 +345,29 @@ public final class ConsoleApp extends Application {
         if (System.getenv("FERFORGE_HOST") != null) {
             connect();
         }
+    }
+
+    /** One presence question at a time, on its own thread, so a slow server never queues them up. */
+    private void askPresence() {
+        ConsoleConnection link = connection;
+        if (link == null || !presencePending.compareAndSet(false, true)) {
+            return;
+        }
+        Thread ask = new Thread(() -> {
+            try {
+                CommandResult result = link.send("presence", Map.of());
+                if (result.ok() && result.data().containsKey("presence")) {
+                    presence = PresenceEvent.fromJson(result.data().get("presence"));
+                    Platform.runLater(this::redraw);
+                }
+            } catch (Exception e) {
+                // the next question, 2 s later, tries again; the connection chip already says the server is away
+            } finally {
+                presencePending.set(false);
+            }
+        }, "console-presence");
+        ask.setDaemon(true);
+        ask.start();
     }
 
     private void connect() {
@@ -359,10 +387,7 @@ public final class ConsoleApp extends Application {
     private synchronized void openFeeds(String server) {
         try {
             closeFeeds();
-            feeds = ConsoleFeeds.open(server, identity.spaceId(), event -> {
-                presence = event;
-                Platform.runLater(this::redraw);
-            }, this::refresh, watcher());
+            feeds = ConsoleFeeds.open(server, identity.spaceId(), this::refresh, watcher());
             Platform.runLater(() -> {
                 disconnectedSince = null;
                 live(ConsoleModel.connection(true, null));

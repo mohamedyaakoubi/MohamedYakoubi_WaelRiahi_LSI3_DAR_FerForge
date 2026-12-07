@@ -35,6 +35,7 @@ public final class Space implements AutoCloseable {
     SummaryService summaries;
     CommentChecks checks;
     OffsiteCopy offsite; // null when the copy is off
+    volatile String presence = new tn.fss.ferforge.messaging.PresenceEvent(java.util.List.of(), java.util.Map.of()).toJson(); // the latest picture of who is here, as JSON
     AnchorWorker anchors; // null when anchoring is off
 
     private Space(String id, String title, String organizerCodeHash, Journal journal, FeedbackStore feedback, DigestBook digestBook) {
@@ -62,7 +63,7 @@ public final class Space implements AutoCloseable {
 
     /** What a remote call needs from this space. */
     public tn.fss.ferforge.server.rmi.Routes.Target target() {
-        return new tn.fss.ferforge.server.rmi.Routes.Target(id, engine, fairness, digests, summaries, checks);
+        return new tn.fss.ferforge.server.rmi.Routes.Target(id, engine, fairness, digests, summaries, checks, () -> presence);
     }
 
     public String id() {

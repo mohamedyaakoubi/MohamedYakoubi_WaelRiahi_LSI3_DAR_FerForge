@@ -80,7 +80,7 @@ Each laptop also sends a signed **UDP** heartbeat every 2 seconds, so the organi
 |---|---|
 | RMI and its registry | Commands from the apps to the server; the signed receipt comes back in the same call |
 | JNDI | The apps find the server's services by name |
-| JMS (ActiveMQ) | The live ranking and presence, sent once to every screen |
+| JMS (ActiveMQ) | The live ranking, sent once to every screen; each space has its own topic |
 | UDP sockets | Heartbeats: small, frequent, and a lost one is replaced 2 seconds later |
 | TCP socket | One JSON line each way between the server (Java 25) and the bridge (Java 8) |
 | CORBA | Java calls the Python fairness service, both generated from one IDL contract |

@@ -53,10 +53,34 @@ class BrokerSetupTest {
     }
 
     @Test
-    void thePresenceTopicKeepsItsLastMessageForTheConsole() {
-        PolicyEntry presence = BrokerSetup.catchUpPolicy().getEntryFor(new ActiveMQTopic(Topics.PRESENCE));
-        assertTrue(presence.getSubscriptionRecoveryPolicy() instanceof LastImageSubscriptionRecoveryPolicy);
-        assertTrue(presence.isAlwaysRetroactive());
+    void aSpacesRankingTopicKeepsItsLastMessageToo() {
+        PolicyEntry ranking = BrokerSetup.catchUpPolicy().getEntryFor(new ActiveMQTopic(Topics.ranking("dar-class")));
+        assertTrue(ranking.getSubscriptionRecoveryPolicy() instanceof LastImageSubscriptionRecoveryPolicy);
+        assertTrue(ranking.isAlwaysRetroactive());
+    }
+
+    /** T117: who is here is the organizer's alone; an anonymous reader on the private network gets rankings only. */
+    @Test
+    void anAnonymousReaderGetsTheRankingsAndNothingElse() throws Exception {
+        BrokerService broker = started();
+        try (EventPublisher server = new EventPublisher(url(broker), BrokerSetup.PUBLISHER, PASSWORD)) {
+            server.publish(Topics.ranking("dar-class"), "{\"from\":\"server\"}");
+            Connection anonymous = new ActiveMQConnectionFactory(url(broker)).createConnection();
+            try {
+                anonymous.start();
+                Session session = anonymous.createSession(false, Session.AUTO_ACKNOWLEDGE);
+                MessageConsumer screen = session.createConsumer(session.createTopic(Topics.ranking("dar-class")));
+                assertEquals("{\"from\":\"server\"}", ((TextMessage) screen.receive(5_000)).getText());
+                for (String topic : new String[] {Topics.PRESENCE, Topics.presence("dar-class"), "ferforge.other"}) {
+                    assertThrows(JMSException.class, () -> session.createConsumer(session.createTopic(topic)),
+                            "an anonymous connection may not read " + topic);
+                }
+            } finally {
+                anonymous.close();
+            }
+        } finally {
+            broker.stop();
+        }
     }
 
     @Test

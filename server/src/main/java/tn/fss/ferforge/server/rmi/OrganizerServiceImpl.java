@@ -57,6 +57,8 @@ public final class OrganizerServiceImpl extends UnicastRemoteObject implements O
             case "fairness" -> target.fairness().analyse(result.data().get("roundId"));
             case "digest" -> target.digests().draft(result.data().get("roundId"), result.data().get("teamId"));
             case "summary" -> target.summaries().summarize(result.data().get("roundId"));
+            // who is here, for this space's organizer only (its signature was checked above); never on a shared topic
+            case "presence" -> CommandResult.done("presence", java.util.Map.of("presence", target.presence().get()));
             default -> result;
         };
     }

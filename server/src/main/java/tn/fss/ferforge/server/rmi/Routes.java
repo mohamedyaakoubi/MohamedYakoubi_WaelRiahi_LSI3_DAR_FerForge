@@ -13,7 +13,13 @@ public interface Routes {
 
     /** What a call needs from one space. */
     record Target(String spaceId, Engine engine, FairnessService fairness, DigestService digests, SummaryService summaries,
-                  CommentChecks checks) {}
+                  CommentChecks checks, java.util.function.Supplier<String> presence) {
+
+        public Target(String spaceId, Engine engine, FairnessService fairness, DigestService digests, SummaryService summaries,
+                      CommentChecks checks) {
+            this(spaceId, engine, fairness, digests, summaries, checks, () -> new tn.fss.ferforge.messaging.PresenceEvent(java.util.List.of(), java.util.Map.of()).toJson());
+        }
+    }
 
     Optional<Target> space(String spaceId);
 

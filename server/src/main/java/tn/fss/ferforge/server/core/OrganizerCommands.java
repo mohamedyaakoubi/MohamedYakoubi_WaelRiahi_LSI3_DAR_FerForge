@@ -109,6 +109,7 @@ final class OrganizerCommands {
                 case "close-round" -> closeRound(args, command.seq());
                 case "status" -> status();
                 case "progress" -> progress();
+                case "presence" -> CommandResult.done("presence", Map.of()); // the picture is added outside the lock
                 case "reviews" -> reviews();
                 case "plan" -> plan(args);
                 case "fairness" -> fairness(args);

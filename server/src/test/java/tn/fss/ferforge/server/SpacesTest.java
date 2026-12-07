@@ -122,6 +122,19 @@ class SpacesTest {
                 EnrollResult judgeIn = scores.enroll(codes.data().get("judge-1"), Ed25519Keys.encodePublic(judge.getPublic()));
                 assertTrue(judgeIn.accepted(), judgeIn.reason());
                 assertEquals("dar-class", judgeIn.spaceId(), "the code found its space");
+                // T117: who is here goes to the space's own organizer, through a signed command, and nowhere else
+                String seen = "";
+                for (int i = 0; i < 30 && !seen.contains("judge-1"); i++) {
+                    Thread.sleep(200);
+                    seen = organizers.run("dar-class", CommandPayload.sign(other.getPrivate(), "presence", Map.of(), ++otherSeq))
+                            .data().getOrDefault("presence", "");
+                }
+                assertTrue(seen.contains("\"judgeId\":\"judge-1\""), seen);
+                String ownerSees = organizers.run("main", CommandPayload.sign(owner.getPrivate(), "presence", Map.of(), ++ownerSeq))
+                        .data().get("presence");
+                assertFalse(ownerSees.contains("judge-1"), "the owner's space never shows another space's judges");
+                assertEquals("bad signature", organizers.run("dar-class", CommandPayload.sign(owner.getPrivate(), "presence",
+                        Map.of(), ++ownerSeq)).message());
                 RoundView round = scores.currentRound("dar-class");
                 assertTrue(round.open());
                 Map<String, Integer> marks = new java.util.HashMap<>();

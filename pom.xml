@@ -6,7 +6,7 @@
 
     <groupId>tn.fss.ferforge</groupId>
     <artifactId>ferforge-parent</artifactId>
-    <version>0.2.0-SNAPSHOT</version>
+    <version>0.2.1-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>Fer forgé</name>
     <description>Distributed jury system: signed scores, live ranking, tamper-evident record.</description>

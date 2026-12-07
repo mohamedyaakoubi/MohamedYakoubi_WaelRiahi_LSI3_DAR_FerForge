@@ -175,7 +175,11 @@ public final class Spaces implements SpaceRegistry, AutoCloseable {
         return all;
     }
 
-    /** Splits the server's presence picture by space and publishes each part on its space's topic. */
+    /**
+     * Splits the server's presence picture by space and keeps each part for that space's organizer,
+     * who asks for it with the signed presence command. It goes on no topic: on the broker, anyone on
+     * the private network could read it (threat model T117).
+     */
     public void publishPresence(PresenceEvent all) {
         Map<String, List<PresenceEvent.Judge>> bySpace = new HashMap<>();
         open.keySet().forEach(id -> bySpace.put(id, new ArrayList<>()));
@@ -186,8 +190,8 @@ public final class Spaces implements SpaceRegistry, AutoCloseable {
                 list.add(new PresenceEvent.Judge(judge.judgeId().substring(slash + 1), judge.online(), judge.secondsSinceLastSeen()));
             }
         }
-        bySpace.forEach((id, judges) -> publish.accept(Topics.presence(id),
-                new PresenceEvent(judges, SpaceIds.MAIN.equals(id) ? all.dropped() : new LinkedHashMap<>()).toJson()));
+        bySpace.forEach((id, judges) -> open.get(id).presence =
+                new PresenceEvent(judges, SpaceIds.MAIN.equals(id) ? all.dropped() : new LinkedHashMap<>()).toJson());
     }
 
     /** The remote services' view: every call finds its space here. */

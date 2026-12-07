@@ -31,8 +31,9 @@ import tn.fss.ferforge.messaging.Topics;
  * laptops would be: enroll with a one-time code, read the open round, then evaluate every team once
  * in a random order with a valid, signed evaluation, sent through RMI. The first
  * {@link LoadPlan#beatJudges()} judges also send a signed heartbeat every 2 s. One JMS subscriber
- * per process listens to the ranking and presence topics, as a room screen and the organizer's
- * console do. Everything goes to an {@link EventLog}; {@link LoadReport} computes the numbers.
+ * per process listens to the ranking topic, as a room screen does. Presence is the organizer's alone
+ * (threat model T117): with {@code FERFORGE_ORGANIZER_PROFILE} set, the process asks for it every 2 s
+ * with the organizer's signed command, as the console does; without it, presence is not measured. Everything goes to an {@link EventLog}; {@link LoadReport} computes the numbers.
  *
  * <p>The codes file is the organizer tool's CSV ({@code FERFORGE_CODES_FILE}); its codes never leave
  * memory except to the server.
@@ -55,16 +56,15 @@ final class LoadJudges {
         try (EventLog log = EventLog.open(plan.out(), source);
              EventSubscriber rankings = new EventSubscriber(BrokerUrls.reconnecting(plan.host(), BrokerUrls.PORT), Topics.RANKING,
                      json -> log.add(EventLog.RANKING, "jms", String.valueOf(RankingEvent.fromJson(json).seq()), ""));
-             EventSubscriber presence = new EventSubscriber(BrokerUrls.reconnecting(plan.host(), BrokerUrls.PORT), Topics.PRESENCE,
-                     json -> {
-                         PresenceEvent event = PresenceEvent.fromJson(json);
-                         for (PresenceEvent.Judge judge : event.judges()) {
-                             if (judge.online() && mine.contains(judge.judgeId()) && shownPresent.add(judge.judgeId())) {
-                                 log.add(EventLog.PRESENCE, judge.judgeId(), "online", String.valueOf(judge.secondsSinceLastSeen()));
-                             }
-                         }
-                         lastDropped.set(event.dropped());
-                     })) {
+             PresencePoll presence = PresencePoll.start(env, plan.host(), json -> {
+                 PresenceEvent event = PresenceEvent.fromJson(json);
+                 for (PresenceEvent.Judge judge : event.judges()) {
+                     if (judge.online() && mine.contains(judge.judgeId()) && shownPresent.add(judge.judgeId())) {
+                         log.add(EventLog.PRESENCE, judge.judgeId(), "online", String.valueOf(judge.secondsSinceLastSeen()));
+                     }
+                 }
+                 lastDropped.set(event.dropped());
+             })) {
             List<Thread> threads = new ArrayList<>();
             for (int i = 0; i < plan.judges().size(); i++) {
                 LoadPlan.Judge judge = plan.judges().get(i);
