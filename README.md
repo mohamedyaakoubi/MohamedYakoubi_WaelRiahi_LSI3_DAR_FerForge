@@ -123,13 +123,26 @@ A scorer gets a one-time code from the organizer, then scores in one of two ways
 | Scorer's key | Ed25519 made by the browser (WebCrypto), not extractable, kept in the browser's storage | Ed25519 made by the app, kept in the `.ferforge` folder of the user folder |
 | Network drops | The signed evaluation stays in the browser; the scorer presses **Send again** | The signed evaluation stays in the app's outbox; a background loop sends it when the server answers |
 | Presence | None: the organizer sees "never seen" | A signed UDP heartbeat every 2 seconds: the organizer sees "here" or "away" |
-| Comment check by AI | No | **Check comment** |
+| Comment check by AI | **Check comment** under each comment | **Check comment** |
 | Live ranking | WebSocket from the gateway, which listens to the JMS topic | Not shown in the app (it is on the room's projector and the public page) |
 | Best for | Many scorers who will not install anything (a class peer review) | Few scorers in a room, on an unreliable network, with the organizer watching who is present (a live jury) |
 
 The other two apps: the organizer needs `FerForgeConsole.zip`, and a room with a projector runs `FerForgeProjector.zip`, which shows the ranking through JMS. The three apps are on the [latest release](../../releases/latest), with `SHA256SUMS.txt` to check them (see [the app folders](#run-it) below), and all three reach the server over the private network.
 
-The organizer also needs the server's address and the **bootstrap code**: a one-time code chosen by whoever started the server, used once to tie the console to the organizer role.
+### Spaces: one server, many organizers
+
+Each organizer runs a **space** of their own on the same server: their events, codes, judges, rounds, ranking and record, which no other organizer sees or commands.
+
+- The **server owner's space** is `main`. Its organizer enrolls with the **bootstrap code**: a one-time secret set by whoever starts the server (our deploy reads it from a local secrets file and never prints it). Pressing **Enroll** with it makes the console create the organizer's private key, kept in the `.ferforge` folder of the user folder; the server records only the public half, and from then on accepts commands signed with that key only. The code cannot make a second organizer.
+- In the console's **5. Spaces** tab, the owner types a title and presses **Create the space and save its organizer code...**. The server writes a signed `space-created` entry to the main record (with the code's fingerprint, never the code) and the code goes into a file. The owner sends that file to the new organizer, with the server's Tailscale share link.
+- The new organizer enrolls a fresh console with that code, in the same **Bootstrap code** field. The console then runs that space only; the **Space** line under the connection shows which.
+- A judge's or reviewer's code finds its space by itself. A room screen types the server's address and the space in the projector's bar. The public page of a space is the page's address with `?space=<id>`, for example `https://ferforge.mohamedyaakoubi.com/?space=dar-class`.
+
+**The private network for each organizer's people.** The apps reach the server over Tailscale. The server owner shares the server machine with a reusable invite link (Tailscale admin console, Machines, Share). Each person who needs an app (the organizer, the judges, the room PC) installs Tailscale, signs in with any account and opens the link; they reach that one machine and nothing else of the owner's network, and they take none of its seats. Browsers need none of this.
+
+### Ending an event
+
+In **1. Event**, **Finish this event** (with a reason, after the round is closed) writes an `event-ended` entry to the record. Nothing is erased: the record, its anchors and its audit stay. The event's codes stop working, and the next event can be created on the same server. Round ids stay unique across events; the **3. Round** tab suggests the next free one.
 
 ### Organizer: the console
 
@@ -156,7 +169,7 @@ Then work through the four tabs in order.
 <img src="docs/images/web-peer.png" alt="The public page's Peer review tab: a field for the 24-letter one-time code and the button Enroll this browser" width="60%">
 
 1. Open the public page and go to the **Peer review** tab (its name on the page, whatever the event).
-2. Type your one-time code and press **Enroll this browser**. Your browser makes a private key that never leaves it.
+2. Type your one-time code and press **Enroll this browser**. Your browser makes a private key that never leaves it. If the code belongs to another organizer's space, the page moves to that space. An enrolled browser can take a later event's code with **Use a new code**.
 3. Choose a team (never your own) and fill in the event's grid. A comment is required for a score of 0, a full mark, or below half the maximum. The final comment has two required parts, **What works** and **What to improve**.
 4. Press **Sign and send**. After the round closes, the same page shows the comments about your own team, without reviewer names.
 
