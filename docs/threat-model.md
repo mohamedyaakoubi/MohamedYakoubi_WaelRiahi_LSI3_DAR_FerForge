@@ -470,6 +470,31 @@ Slice S12 hands the desktop apps to classmates as Windows app folders, tests the
 - v5.0.0-15.2.3 (production holds only the needed functionality, no test code): the app folders carry the built jars and their runtime dependencies only, never test classes or test jars.
 - v5.0.0-13.3.2 (least privilege for secrets): T97 and T100, the sandbox sees only the app folder, read-only; each bot sees only its own code.
 
+## 4y. Threats and failure rows (after S12: ending an event, spaces, the browser's comment check)
+
+Three changes made after the slices, on 7 December 2026. An organizer can end an event and start the next on the same server; the server owner can give other organizers a space of their own (a tenant: their own events, codes, judges, record and ranking on the same server); a scorer in a browser can ask for the AI comment check the judge app has. The new assets are the `event-ended` and `space-created` record entries, each space's folder and record, the space id carried by every call, and the gateway's `/api/check-comment` path.
+
+| Id | STRIDE | Threat | Defence | Verified by |
+|---|---|---|---|---|
+| T103 | T, R | An organizer erases an event to hide its scores. | Ending an event is an `event-ended` entry signed by the organizer, with a reason; nothing is removed, the audit still checks the whole chain, and Hedera anchors keep covering it. A round must be closed first. | `EventLifecycleTest` |
+| T104 | E | An ended event's code or judge key scores the next event. | At `event-ended` the server sets the event's codes and judges aside, also when the record is read again at start. | `EventLifecycleTest.theEndedEventsCodesAndJudgesStopWorking`, `aRestartRemembersTheEndAndTheNextEvent` |
+| T105 | I | A team of the next event reads comments written about another event's team with the same id. | Round ids stay unique across the record; the gateway, the fairness input and the server set an ended event's reviewers, scores and digests aside when they read `event-ended`. | `EventLifecycleTest.roundIdsStayUniqueAcrossEventsAndTheNextFreeOneIsSuggested` |
+| T106 | E, S | An organizer of one space commands another space, or creates spaces. | Each space has its own engine and organizer key; a command is checked against the key of the space it names, so another space's key fails the signature. Only the main space's engine can run `create-space`. | `SpacesTest` |
+| T107 | E | A judge's code or key works in another space, or an evaluation is accepted by another space. | A code is looked up in the space that issued it, and the enrollment names that space; every later call names its space and is checked there (signature, enrolled judge, nonce). | `SpacesTest` |
+| T108 | I | The new organizer's code leaks from the record or the screen. | Only its SHA-256 fingerprint is in the `space-created` entry; the code is answered once and written to a file the owner chooses, never shown on screen. | `SpacesTest` (the record does not hold the code) |
+| T109 | I, T | The gateway's mount of the spaces folder exposes a key, or lets the gateway change a record. | Space folders hold a record, comments and digests only; the server's key and the AI ledger stay in the main folder, which the gateway never mounts. The spaces folder is mounted read-only. | `deploy/vm-startup.sh` (mount `:ro`), `Spaces` (no key in a space folder) |
+| T110 | D | A page asks for many invented spaces and makes the gateway hold resources for each. | A space opens in the gateway only if its id is valid and its folder holds a record; at most 500 are kept. | `GatewaySpacesTest` |
+| T111 | S | Presence heartbeats of a judge in one space count for a judge with the same id in another. | The listener keys presence by space and judge together, and the heartbeat's signed bytes name the space. | `PresenceListenerTest`, `HeartbeatTest` |
+| T112 | D | The browser's comment check is used to spend the AI budget without limit. | The gateway passes the signed request unchanged to the server's AI service, which checks the signature, the open round and the per-judge allowance and caps as for the app (T70, T76); judges of different spaces are counted apart. | `CheckCommentTest` |
+
+### Failure rows (spaces)
+
+| Failure | Effect without a defence | Defence | Verified by |
+|---|---|---|---|
+| The server restarts | The other spaces are forgotten | The main record's `space-created` entries open every space again at start, with its organizer key and record | `SpacesTest` (restart part) |
+| A space's topic has no message yet when a screen subscribes | The screen waits on a topic the broker does not know | The server publishes an empty ranking on each space's topic when it opens the space | `SpacesTest` (the topic carries the ranking) |
+| A browser enrolled in one space opens another space's page | Its key is used where it is unknown and every send is refused | The page shows that the browser is enrolled elsewhere, with a link to that space, and asks for a code for this one | `space.test.ts` |
+
 ## 5. ASVS 5.0.0 chapters in scope
 
 | Chapter | In scope because |
