@@ -19,7 +19,7 @@
 </div>
 
 > [!NOTE]
-> **State on 7 December 2026.** Everything runs on one Google Cloud machine, and the public page is online (its address is in this repository's description). It holds a demonstration event of six invented teams. The load test of 30 judges and 100 viewers has run on a laptop, not yet against the cloud machine.
+> **State on 7 December 2026.** Everything runs on one Google Cloud machine, and the public page is online (its address is in this repository's description). The server started again from an empty record on 7 December, ready for the first real event; the demonstration event shown in the video is no longer online. The load test of 30 judges and 100 viewers has run on a laptop, not yet against the cloud machine.
 
 ## What it looks like
 
@@ -48,7 +48,8 @@
 
 | For | It lets them |
 |---|---|
-| An organizer | Create the event, give out one-time codes, open and close rounds, see who is online, run the fairness analysis, and choose the ranking that counts, all from the organizer console |
+| An organizer | Create the event, give out one-time codes, open and close rounds, see who is online, run the fairness analysis, choose the ranking that counts, see who reviewed whom to grade a peer review, and finish the event to start the next, all from the organizer console |
+| The server owner | Give other organizers a space of their own on the same server, with their own events, codes, judges and record |
 | A scorer (a jury member, or a student in a peer review) | Score teams with a one-time code, from a browser with nothing to install or from the judge app, with a signed receipt for each score; in a peer review, read the comments about their own team after the round |
 | Everyone in the room | Follow the live ranking on the projector |
 | Anyone | Follow the ranking on the public page, and check the record with a free tool, with no password and no server |
@@ -58,6 +59,7 @@
 - **The server's clock decides.** Deadlines are measured on the server, never on a judge's laptop.
 - **Nothing lost when the network stops.** A signed evaluation waits on the scorer's device (the judge app sends it by itself when the server is back; the browser keeps it for **Send again**), and each counts once.
 - **A fairness check.** A Python service estimates how strict each judge is and how certain each rank is. It only raises flags; the organizer decides, and the choice is recorded.
+- **A private off-site copy.** The record and the comments are copied to a PostgreSQL database (Neon), each line encrypted on the server (AES-256-GCM) before it leaves, so the database's owner reads nothing.
 - **AI helpers that only advise.** Gemini points out a comment that does not fit its score, and drafts summaries the organizer approves. It never changes a score or a ranking, and its spending is capped in the server.
 
 ## How it works
@@ -148,14 +150,15 @@ In **1. Event**, **Finish this event** (with a reason, after the round is closed
 
 <img src="docs/images/console-codes.png" alt="The organizer console's Codes tab: one reviewer per team filled in by Fill the list, codes valid for 168 hours, and the button Issue the codes to a file" width="70%">
 
-**First time only.** Start the console, type the server's address and press **Connect**. Type the bootstrap code and press **Enroll**. Your console makes a private key, kept in the `.ferforge` folder of your user folder; it is your organizer identity.
+**First time only.** Start the console, type the server's address and press **Connect**. On the server owner's PC that is `ferforge-1`; everyone who reaches it through a Tailscale share types its full name, `ferforge-1.<tailnet>.ts.net`, because a shared machine answers only to that name. Type the bootstrap code and press **Enroll**. Your console makes a private key, kept in the `.ferforge` folder of your user folder; it is your organizer identity.
 
-Then work through the four tabs in order.
+Then work through the tabs in order.
 
 1. **Event.** Type the title, pick the grid ("Course peer review (DAR grid of the teacher)" or "Hackathon jury"), type the teams one per line, and press **Create the event**. The teams get the ids `team-01`, `team-02` and so on, in the order typed.
 2. **Codes.** List who reviews, one per line, as `id, own team` (for example `rev-01, Distributed chat`); a hackathon judge has no team, so give the id only. For a peer review, type the number of reviewers per team and press **Fill the list**. Set how long the codes stay valid, then press **Issue the codes to a file...**. The codes go into that file only, never on screen. Give each person only their own line. To cancel a code that was not used yet, type the reviewer's id and press **Cancel the code**.
 3. **Round.** Type a round id (for example `R1`) and its length in minutes, hours or days, up to 30 days. Optionally type a number of reviewers per team: the server then plans who reviews whom, and nobody gets their own team. Press **Open**. **Extend** gives more time, with a reason that is recorded. Mark a team **late** or **on time** for the grid's deadline point. **Close** ends the round early; otherwise the server's clock closes it.
-4. **Results.** Press **Run the fairness analysis**: the flags appear on the right, and nothing is changed. **Save the report...** keeps the full analysis. After the close, choose the **raw** or **adjusted** ranking with a reason and press **Record this choice**. The AI buttons write a plain-words summary of the results, and a draft summary of the comments each team received; read the draft, then press **Approve it for the team**.
+4. **Results.** Press **Run the fairness analysis**: the flags appear on the right, and nothing is changed. **Save the report...** keeps the full analysis. After the close, choose the **raw** or **adjusted** ranking with a reason and press **Record this choice**. The AI buttons write a plain-words summary of the results, and a draft summary of the comments each team received; read the draft, then press **Approve it for the team**. **Show who reviewed whom** lists each reviewer, their own team, the teams they scored, the marks and the words, and **Save as CSV...** writes the same for grading; only the organizer gets it.
+5. **Spaces** (the server owner only). Type a title and press **Create the space and save its organizer code...** (see [Spaces](#spaces-one-server-many-organizers)).
 
 ### Scorer in the judge app
 
@@ -172,6 +175,10 @@ Then work through the four tabs in order.
 2. Type your one-time code and press **Enroll this browser**. Your browser makes a private key that never leaves it. If the code belongs to another organizer's space, the page moves to that space. An enrolled browser can take a later event's code with **Use a new code**.
 3. Choose a team (never your own) and fill in the event's grid. A comment is required for a score of 0, a full mark, or below half the maximum. The final comment has two required parts, **What works** and **What to improve**.
 4. Press **Sign and send**. After the round closes, the same page shows the comments about your own team, without reviewer names.
+
+### Room screen: the projector
+
+Start the projector app on the room's PC (it joins the private network like the other apps). Type the server's address and the space the organizer gives (`main` for the server owner's), and press **Show the ranking**. The bar hides and the projector remembers both; a click on the title brings the bar back. The footer says whether the ranking on screen is live.
 
 ### Viewers
 
